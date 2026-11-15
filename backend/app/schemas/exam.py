@@ -1,0 +1,70 @@
+import uuid
+from decimal import Decimal
+from typing import List, Optional
+from pydantic import BaseModel
+
+
+class ExamCategorySimple(BaseModel):
+    id: uuid.UUID
+    slug: str
+    name_en: str
+    name_bn: str
+    description_en: Optional[str] = None
+    icon_name: Optional[str] = None
+    is_active: bool = True
+
+    class Config:
+        from_attributes = True
+
+
+class ExamListItem(BaseModel):
+    id: uuid.UUID
+    slug: str
+    title_en: str
+    title_bn: str
+    description_en: Optional[str] = None
+    description_bn: Optional[str] = None
+    category: ExamCategorySimple
+    subject: Optional[str] = None
+    chapter: Optional[str] = None
+    suitable_for: List[str] = []
+    exam_type: str
+    duration_minutes: int
+    total_marks: Decimal
+    positive_marks_per_question: Decimal
+    negative_marks_per_question: Decimal
+    pass_percentage: Decimal
+    is_published: bool = True
+    is_free: bool
+    question_count: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class ExamListResponse(BaseModel):
+    items: List[ExamListItem]
+    total: int
+    page: int
+    limit: int
+
+
+class ExamCreate(BaseModel):
+    category_id: uuid.UUID
+    slug: str
+    title_en: str
+    title_bn: str
+    description_en: Optional[str] = None
+    description_bn: Optional[str] = None
+    subject: Optional[str] = None
+    chapter: Optional[str] = None
+    suitable_for: List[str] = []
+    exam_type: str = "FULL_MOCK"
+    duration_minutes: int = 120
+    total_marks: Decimal = Decimal("100.00")
+    positive_marks_per_question: Decimal = Decimal("1.00")
+    negative_marks_per_question: Decimal = Decimal("0.33")
+    pass_percentage: Decimal = Decimal("40.00")
+    is_published: bool = True
+    is_free: bool = True
+    question_ids: List[uuid.UUID] = []

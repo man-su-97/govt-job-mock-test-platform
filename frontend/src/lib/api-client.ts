@@ -1,0 +1,451 @@
+import {
+  AdvancedStudentAnalytics,
+  AttemptResultDetail,
+  AttemptSession,
+  CategoryHierarchy,
+  DashboardSummary,
+  ExamListItem,
+  LeaderboardResponse,
+  QuestionAiHintResponse,
+  StudentAnalytics,
+  StudentMistakeItem,
+  TestHistoryItem,
+  User,
+} from "@/types";
+
+export function getApiBaseUrl(): string {
+  let envUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (
+    envUrl &&
+    !envUrl.includes("localhost:8000") &&
+    !envUrl.includes("127.0.0.1:8000")
+  ) {
+    envUrl = envUrl.trim().replace(/\/+$/, "");
+    if (!envUrl.endsWith("/api/v1")) {
+      envUrl = `${envUrl}/api/v1`;
+    }
+    return envUrl;
+  }
+  // In browser, use same-origin relative path so Next.js rewrites proxy to backend
+  // Eliminates CORS, mixed-content, and localhost resolution errors over ngrok
+  if (typeof window !== "undefined") {
+    return "/api/v1";
+  }
+  const serverTarget = process.env.INTERNAL_API_URL || (process.env.HOSTNAME ? "http://backend:8000" : "http://localhost:8000");
+  return `${serverTarget.replace(/\/+$/, "")}/api/v1`;
+}
+
+export function buildApiUrl(path: string): URL {
+  const base = getApiBaseUrl();
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (base.startsWith("http://") || base.startsWith("https://")) {
+    return new URL(`${base}${normalizedPath}`);
+  }
+  if (typeof window !== "undefined") {
+    return new URL(`${base}${normalizedPath}`, window.location.origin);
+  }
+  return new URL(`http://localhost:3000${base}${normalizedPath}`);
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: User;
+}
+
+class ApiClient {
+  private token: string | null = null;
+
+  setAuthToken(token: string | null) {
+    this.token = token;
+    if (typeof window !== "undefined") {
+      if (token) {
+        localStorage.setItem("auth_token", token);
+      } else {
+        localStorage.removeItem("auth_token");
+      }
+    }
+  }
+
+  getAuthToken(): string | null {
+    if (this.token) return this.token;
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("auth_token");
+    }
+    return null;
+  }
+
+  isAuthenticated(): boolean {
+    return !!this.getAuthToken();
+  }
+
+  logout() {
+    this.setAuthToken(null);
+  }
+
+  private getHeaders(): HeadersInit {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    const activeToken = this.getAuthToken();
+    if (activeToken) {
+      headers["Authorization"] = `Bearer ${activeToken}`;
+    }
+    return headers;
+  }
+
+  // --- Auth API ---
+  async login(email: string, password: string): Promise<AuthResponse> {
+    const url = `${getApiBaseUrl()}/auth/login`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Invalid email or password");
+    }
+    const data: AuthResponse = await res.json();
+    this.setAuthToken(data.access_token);
+    return data;
+  }
+
+  async signup(
+    email: string,
+    password: string,
+    phoneNumber: string,
+    fullName?: string,
+    preferredLanguage: "en" | "bn" = "en"
+  ): Promise<AuthResponse> {
+    const url = `${getApiBaseUrl()}/auth/signup`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: email.trim(),
+        password,
+        phone_number: phoneNumber.trim(),
+        full_name: fullName?.trim() || undefined,
+        preferred_language: preferredLanguage,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Registration failed");
+    }
+    const data: AuthResponse = await res.json();
+    this.setAuthToken(data.access_token);
+    return data;
+  }
+
+  async getMe(): Promise<User> {
+    const res = await fetch(`${getApiBaseUrl()}/auth/me`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error("Failed to fetch user profile");
+    }
+    return res.json();
+  }
+
+  // --- Exams API ---
+  async getExams(
+    params?:
+      | {
+          categorySlug?: string;
+          subject?: string;
+          chapter?: string;
+          examType?: string;
+          isFree?: boolean;
+        }
+      | string
+  ): Promise<{ items: ExamListItem[]; total: number }> {
+    const url = buildApiUrl("/exams");
+    if (typeof params === "string") {
+      url.searchParams.append("category_slug", params);
+    } else if (params) {
+      if (params.categorySlug) url.searchParams.append("category_slug", params.categorySlug);
+      if (params.subject && params.subject.toLowerCase() !== "all") {
+        url.searchParams.append("subject", params.subject);
+      }
+      if (params.chapter && params.chapter.toLowerCase() !== "all") {
+        url.searchParams.append("chapter", params.chapter);
+      }
+      if (params.examType) url.searchParams.append("exam_type", params.examType);
+      if (params.isFree !== undefined) url.searchParams.append("is_free", String(params.isFree));
+    }
+    const res = await fetch(url.toString(), {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to load exams: ${res.statusText}`);
+    }
+    return res.json();
+  }
+
+  async getChapters(subject?: string): Promise<string[]> {
+    const url = buildApiUrl("/exams/chapters");
+    if (subject && subject.toLowerCase() !== "all") {
+      url.searchParams.append("subject", subject);
+    }
+    const res = await fetch(url.toString(), {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      return [];
+    }
+    return res.json();
+  }
+
+  async getCategories(): Promise<CategoryHierarchy[]> {
+    const res = await fetch(`${getApiBaseUrl()}/categories`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      return [];
+    }
+    return res.json();
+  }
+
+  async createCategory(payload: {
+    slug: string;
+    name_en: string;
+    name_bn?: string;
+    description_en?: string;
+    icon_name?: string;
+  }): Promise<CategoryHierarchy> {
+    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
+    const res = await fetch(`${getApiBaseUrl()}/admin/categories`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to create exam category");
+    }
+    return res.json();
+  }
+
+  async getMyDashboardSummary(): Promise<DashboardSummary> {
+    const res = await fetch(`${getApiBaseUrl()}/attempts/my-summary`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error("Failed to load dashboard summary");
+    }
+    return res.json();
+  }
+
+  async getExamDetail(examId: string): Promise<ExamListItem> {
+    const res = await fetch(`${getApiBaseUrl()}/exams/${examId}`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to load exam: ${res.statusText}`);
+    }
+    return res.json();
+  }
+
+  async getPublicExamSession(examId: string): Promise<AttemptSession> {
+    const res = await fetch(`${getApiBaseUrl()}/exams/${examId}/session`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Failed to load exam session: ${res.statusText}`);
+    }
+    return res.json();
+  }
+
+  async gradeGuestAttempt(
+    examId: string,
+    payload: {
+      time_taken_seconds: number;
+      answers: { question_id: string; selected_option_id: string | null }[];
+    }
+  ): Promise<AttemptResultDetail> {
+    const res = await fetch(`${getApiBaseUrl()}/exams/${examId}/grade-guest`, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Failed to grade attempt: ${res.statusText}`);
+    }
+    return res.json();
+  }
+
+  // --- Attempts Engine API ---
+  async startOrResumeAttempt(examId: string): Promise<AttemptSession> {
+    const res = await fetch(`${getApiBaseUrl()}/attempts/start`, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify({ exam_id: examId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      const error = new Error(err.detail || `Failed to start attempt: ${res.statusText}`) as any;
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  }
+
+  async autosaveAnswer(
+    attemptId: string,
+    payload: {
+      question_id: string;
+      selected_option_id: string | null;
+      is_marked_for_review: boolean;
+      version: number;
+      time_spent_seconds: number;
+    }
+  ) {
+    const res = await fetch(`${getApiBaseUrl()}/attempts/${attemptId}/answers`, {
+      method: "PUT",
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Autosave failed");
+    }
+    return res.json();
+  }
+
+  async submitAttempt(attemptId: string) {
+    const res = await fetch(`${getApiBaseUrl()}/attempts/${attemptId}/submit`, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify({ client_submit_time: new Date().toISOString() }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Submission failed");
+    }
+    return res.json();
+  }
+
+  async getAttemptResult(attemptId: string): Promise<AttemptResultDetail> {
+    const res = await fetch(`${getApiBaseUrl()}/attempts/${attemptId}/results`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to load results");
+    }
+    return res.json();
+  }
+
+  // --- Student Profile, History, Mistakes & Analytics ---
+  async getMyHistory(): Promise<TestHistoryItem[]> {
+    const res = await fetch(`${getApiBaseUrl()}/attempts/my-history`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error("Failed to load attempt history");
+    }
+    return res.json();
+  }
+
+  async getMyMistakes(subject?: string): Promise<StudentMistakeItem[]> {
+    const url = buildApiUrl("/attempts/my-mistakes");
+    if (subject && subject.toLowerCase() !== "all") {
+      url.searchParams.append("subject", subject);
+    }
+    const res = await fetch(url.toString(), {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error("Failed to load mistakes");
+    }
+    return res.json();
+  }
+
+  async getAnalytics(): Promise<StudentAnalytics> {
+    const res = await fetch(`${getApiBaseUrl()}/attempts/analytics`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error("Failed to load performance analytics");
+    }
+    return res.json();
+  }
+
+  async getLeaderboard(): Promise<LeaderboardResponse> {
+    const res = await fetch(`${getApiBaseUrl()}/leaderboard`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error("Failed to load leaderboard");
+    }
+    return res.json();
+  }
+
+  // --- AI Solution Hint & Advanced Analytics ---
+  async getQuestionAiHint(questionId: string, examId?: string): Promise<QuestionAiHintResponse> {
+    const url = examId
+      ? `${getApiBaseUrl()}/exams/${examId}/questions/${questionId}/ai-hint`
+      : `${getApiBaseUrl()}/questions/${questionId}/ai-hint`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to generate AI solution hint");
+    }
+    return res.json();
+  }
+
+  async getMyAdvancedAnalytics(): Promise<AdvancedStudentAnalytics> {
+    const res = await fetch(`${getApiBaseUrl()}/users/me/analytics`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error("Failed to load advanced analytics");
+    }
+    return res.json();
+  }
+
+  // --- Offline Batch Sync & Guest Claim ---
+  async batchSyncAnswers(attemptId: string, answers: any[]) {
+    const res = await fetch(`${getApiBaseUrl()}/attempts/${attemptId}/batch-sync`, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify({ answers }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Batch sync failed");
+    }
+    return res.json();
+  }
+
+  async claimGuestAttempt(payload: {
+    exam_id: string;
+    time_taken_seconds: number;
+    answers: { question_id: string; selected_option_id: string | null }[];
+    started_at?: string;
+    submitted_at?: string;
+  }) {
+    const res = await fetch(`${getApiBaseUrl()}/attempts/claim-guest`, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to claim guest attempt");
+    }
+    return res.json();
+  }
+}
+
+export const apiClient = new ApiClient();
