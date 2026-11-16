@@ -1,6 +1,6 @@
 from __future__ import annotations
 import uuid
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, Optional
 from sqlalchemy import Boolean, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -20,7 +20,7 @@ class ExamCategory(Base, TimestampMixin):
     )
     slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     name_en: Mapped[str] = mapped_column(String(255), nullable=False)
-    name_bn: Mapped[str] = mapped_column(String(255), nullable=False)
+    name_bn: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, default=None)
     description_en: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
@@ -28,6 +28,11 @@ class ExamCategory(Base, TimestampMixin):
         "Subject", back_populates="category", cascade="all, delete-orphan"
     )
     exams: Mapped[List["Exam"]] = relationship("Exam", back_populates="category")
+    linked_exams: Mapped[List["Exam"]] = relationship(
+        "Exam",
+        secondary="exam_category_associations",
+        back_populates="categories",
+    )
 
 
 class Subject(Base, TimestampMixin):

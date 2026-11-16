@@ -17,6 +17,8 @@ import {
   X,
   FileText,
   Loader2,
+  Star,
+  Edit2,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -25,6 +27,7 @@ import { QuestionRow, MockTestFormData, SourceLanguageMode } from "./types";
 import { QuestionPreviewTable } from "./QuestionPreviewTable";
 import { SingleQuestionEditModal } from "./SingleQuestionEditModal";
 import { AiPreGenProgressModal } from "./AiPreGenProgressModal";
+import { CategoryMultiSelect, CategoryOption } from "./CategoryMultiSelect";
 
 interface AdminMockEditorProps {
   initialData?: Partial<MockTestFormData>;
@@ -42,11 +45,20 @@ export function AdminMockEditor({
   onCancel,
 }: AdminMockEditorProps) {
   // Form State
+  const initialCategorySlugs =
+    initialData?.category_slugs && initialData.category_slugs.length > 0
+      ? initialData.category_slugs
+      : initialData?.category_slug
+      ? [initialData.category_slug]
+      : ["wbcs"];
+
   const [formData, setFormData] = useState<MockTestFormData>({
     id: initialData?.id,
     title_en: initialData?.title_en || "WBCS 2025 Speed Drill",
     title_bn: initialData?.title_bn || "ডব্লিউবিসিএস ২০২৫ স্পিড ড্রিল",
-    category_slug: initialData?.category_slug || "wbcs",
+    category_slug: initialCategorySlugs[0] || "wbcs",
+    category_slugs: initialCategorySlugs,
+    is_featured: initialData?.is_featured ?? false,
     slug: initialData?.slug || "",
     description_en: initialData?.description_en || "",
     description_bn: initialData?.description_bn || "",
@@ -97,14 +109,13 @@ export function AdminMockEditor({
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   // Dynamic Categories State
-  const [categories, setCategories] = useState<
-    { slug: string; name_en: string; name_bn?: string }[]
-  >([
+  const [categories, setCategories] = useState<CategoryOption[]>([
     { slug: "wbcs", name_en: "WBCS (Civil Service)", name_bn: "ডব্লিউবিসিএস" },
     { slug: "clerkship", name_en: "WBPSC Clerkship", name_bn: "ক্লাকশিপ" },
     { slug: "wb-police", name_en: "WB Police SI & Constable", name_bn: "পশ্চিমবঙ্গ পুলিশ" },
     { slug: "primary-tet", name_en: "Primary TET", name_bn: "প্রাইমারি টেট" },
   ]);
+  const [editingCategory, setEditingCategory] = useState<CategoryOption | null>(null);
   const [isNewCategoryModalOpen, setIsNewCategoryModalOpen] = useState(false);
   const [newCatNameEn, setNewCatNameEn] = useState("");
   const [newCatNameBn, setNewCatNameBn] = useState("");
@@ -118,6 +129,7 @@ export function AdminMockEditor({
         if (cats && cats.length > 0) {
           setCategories(
             cats.map((c) => ({
+              id: c.id,
               slug: c.slug,
               name_en: c.name_en,
               name_bn: c.name_bn || "",
@@ -130,7 +142,23 @@ export function AdminMockEditor({
       });
   }, []);
 
-  const handleCreateCategory = async (e: React.FormEvent) => {
+  const handleOpenNewCategory = () => {
+    setEditingCategory(null);
+    setNewCatNameEn("");
+    setNewCatNameBn("");
+    setNewCatSlug("");
+    setIsNewCategoryModalOpen(true);
+  };
+
+  const handleOpenEditCategory = (cat: CategoryOption) => {
+    setEditingCategory(cat);
+    setNewCatNameEn(cat.name_en);
+    setNewCatNameBn(cat.name_bn || "");
+    setNewCatSlug(cat.slug);
+    setIsNewCategoryModalOpen(true);
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCatNameEn.trim()) return;
 
@@ -142,32 +170,119 @@ export function AdminMockEditor({
 
     setIsCreatingCategory(true);
     try {
-      const created = await apiClient.createCategory({
-        name_en: newCatNameEn.trim(),
-        name_bn: newCatNameBn.trim() || newCatNameEn.trim(),
-        slug: generatedSlug,
-      });
+      if (editingCategory) {
+        const updated = await apiClient.updateCategory(editingCategory.slug || editingCategory.id!, {
+          name_en: newCatNameEn.trim(),
+          name_bn: newCatNameBn.trim() || null,
+          slug: generatedSlug,
+        });
 
-      setCategories((prev) => [
-        ...prev.filter((c) => c.slug !== created.slug),
-        { slug: created.slug, name_en: created.name_en, name_bn: created.name_bn },
-      ]);
-      setFormData((prev) => ({ ...prev, category_slug: created.slug }));
+        const updatedOption: CategoryOption = {
+          id: updated.id,
+          slug: updated.slug,
+          name_en: updated.name_en,
+          name_bn: updated.name_bn || null,
+        };
+
+        setCategories((prev) =>
+          prev.map((c) => (c.slug === editingCategory.slug ? updatedOption : c))
+        );
+
+        // Update formData if the slug changed
+        if (editingCategory.slug !== updated.slug) {
+          setFormData((prev) => {
+            const existing = prev.category_slugs || (prev.category_slug ? [prev.category_slug] : []);
+            const updatedSlugs = existing.map((s) => (s === editingCategory.slug ? updated.slug : s));
+            return {
+              ...prev,
+              category_slugs: updatedSlugs,
+              category_slug: prev.category_slug === editingCategory.slug ? updated.slug : prev.category_slug,
+            };
+          });
+        }
+
+        setStatusMsg({
+          type: "success",
+          text: `Category "${updated.name_en}" updated successfully!`,
+        });
+      } else {
+        const created = await apiClient.createCategory({
+          name_en: newCatNameEn.trim(),
+          name_bn: newCatNameBn.trim() || null,
+          slug: generatedSlug,
+        });
+
+        const newOption: CategoryOption = {
+          id: created.id,
+          slug: created.slug,
+          name_en: created.name_en,
+          name_bn: created.name_bn || null,
+        };
+
+        setCategories((prev) => [
+          ...prev.filter((c) => c.slug !== created.slug),
+          newOption,
+        ]);
+
+        // Auto-select the newly created category in the multi-select array
+        setFormData((prev) => {
+          const existing = prev.category_slugs || (prev.category_slug ? [prev.category_slug] : []);
+          const updated = Array.from(new Set([...existing, created.slug]));
+          return {
+            ...prev,
+            category_slugs: updated,
+            category_slug: updated[0] || created.slug,
+          };
+        });
+
+        setStatusMsg({
+          type: "success",
+          text: `Category "${created.name_en}" created and auto-selected!`,
+        });
+      }
+
       setIsNewCategoryModalOpen(false);
+      setEditingCategory(null);
       setNewCatNameEn("");
       setNewCatNameBn("");
       setNewCatSlug("");
+    } catch (err: any) {
+      setStatusMsg({
+        type: "error",
+        text: err.message || (editingCategory ? "Failed to update category." : "Failed to create category."),
+      });
+    } finally {
+      setIsCreatingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: CategoryOption) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete exam tag "${cat.name_en}"?\n\nThis will remove the tag from the system. Any mock tests currently tagged with it will remain safe and keep their other tags.`
+    );
+    if (!confirmed) return;
+
+    try {
+      await apiClient.deleteCategory(cat.slug || cat.id!);
+      setCategories((prev) => prev.filter((c) => c.slug !== cat.slug));
+      setFormData((prev) => {
+        const existing = prev.category_slugs || (prev.category_slug ? [prev.category_slug] : []);
+        const filtered = existing.filter((s) => s !== cat.slug);
+        return {
+          ...prev,
+          category_slugs: filtered,
+          category_slug: filtered[0] || "",
+        };
+      });
       setStatusMsg({
         type: "success",
-        text: `Category "${created.name_en}" created and selected!`,
+        text: `Category tag "${cat.name_en}" deleted successfully.`,
       });
     } catch (err: any) {
       setStatusMsg({
         type: "error",
-        text: err.message || "Failed to create category.",
+        text: err.message || "Failed to delete category.",
       });
-    } finally {
-      setIsCreatingCategory(false);
     }
   };
 
@@ -547,9 +662,17 @@ export function AdminMockEditor({
     setStatusMsg(null);
 
     try {
+      const selectedCategories =
+        formData.category_slugs && formData.category_slugs.length > 0
+          ? formData.category_slugs
+          : [formData.category_slug || "wbcs"];
+
       const payload = {
         ...formData,
+        category_slug: selectedCategories[0] || "wbcs",
+        category_slugs: selectedCategories,
         is_published: publishLive,
+        is_featured: formData.is_featured ?? false,
         questions: stagedQuestions,
       };
 
@@ -968,36 +1091,30 @@ export function AdminMockEditor({
             />
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-black text-slate-950 uppercase tracking-wide">
-                Exam Category
-              </label>
-              <button
-                type="button"
-                onClick={() => setIsNewCategoryModalOpen(true)}
-                className="text-[11px] font-black text-blue-700 hover:text-blue-900 flex items-center space-x-0.5 hover:underline"
-              >
-                <Plus className="w-3 h-3" />
-                <span>New Category</span>
-              </button>
-            </div>
-            <select
-              value={formData.category_slug}
-              onChange={(e) => setFormData({ ...formData, category_slug: e.target.value })}
-              className="w-full px-3 py-2 text-xs font-black border-2 border-slate-300 rounded-lg bg-white text-slate-950 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
-            >
-              {categories.map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.name_en} {c.name_bn ? `(${c.name_bn})` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
+          <CategoryMultiSelect
+            categories={categories}
+            selectedSlugs={
+              formData.category_slugs && formData.category_slugs.length > 0
+                ? formData.category_slugs
+                : formData.category_slug
+                ? [formData.category_slug]
+                : ["wbcs"]
+            }
+            onChange={(selected) =>
+              setFormData({
+                ...formData,
+                category_slugs: selected,
+                category_slug: selected[0] || "wbcs",
+              })
+            }
+            onOpenNewCategory={handleOpenNewCategory}
+            onEditCategory={handleOpenEditCategory}
+            onDeleteCategory={handleDeleteCategory}
+          />
         </div>
 
-        {/* Exam Parameters: Duration, Marks, Negative, Status */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {/* Exam Parameters: Duration, Marks, Negative, Visibility, Front Page Feature */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
           <div>
             <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1">
               Duration (Minutes)
@@ -1064,6 +1181,32 @@ export function AdminMockEditor({
               <option value="true">PUBLISH LIVE</option>
               <option value="false">SAVE AS DRAFT</option>
             </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1">
+              Front Page Feature
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                setFormData({ ...formData, is_featured: !formData.is_featured })
+              }
+              className={`w-full px-3 py-2 text-xs font-black border-2 rounded-lg flex items-center justify-center gap-1.5 transition-all min-h-[38px] ${
+                formData.is_featured
+                  ? "bg-amber-100 text-amber-950 border-amber-500 shadow-2xs font-black"
+                  : "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200"
+              }`}
+            >
+              <Star
+                className={`w-3.5 h-3.5 ${
+                  formData.is_featured
+                    ? "text-amber-600 fill-amber-500"
+                    : "text-slate-400"
+                }`}
+              />
+              <span>{formData.is_featured ? "FEATURED" : "STANDARD"}</span>
+            </button>
           </div>
         </div>
       </Card>
@@ -1326,7 +1469,7 @@ export function AdminMockEditor({
         </div>
       )}
 
-      {/* INLINE NEW CATEGORY MODAL */}
+      {/* INLINE CATEGORY CREATE / EDIT MODAL */}
       {isNewCategoryModalOpen && (
         <div
           role="dialog"
@@ -1336,19 +1479,28 @@ export function AdminMockEditor({
           <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border-2 border-slate-300 overflow-hidden animate-in zoom-in-95 duration-150">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between border-b-2 border-slate-800">
               <div className="flex items-center space-x-2">
-                <Layers className="w-5 h-5 text-amber-400" />
-                <h3 className="text-sm font-black text-white">Create New Exam Category</h3>
+                {editingCategory ? (
+                  <Edit2 className="w-5 h-5 text-amber-400" />
+                ) : (
+                  <Layers className="w-5 h-5 text-amber-400" />
+                )}
+                <h3 className="text-sm font-black text-white">
+                  {editingCategory ? `Edit Category: ${editingCategory.name_en}` : "Create New Exam Category"}
+                </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setIsNewCategoryModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors"
+                onClick={() => {
+                  setIsNewCategoryModalOpen(false);
+                  setEditingCategory(null);
+                }}
+                className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateCategory} className="p-5 space-y-4 bg-slate-50">
+            <form onSubmit={handleSaveCategory} className="p-5 space-y-4 bg-slate-50">
               <div>
                 <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1">
                   Category Name (English) *
@@ -1360,7 +1512,7 @@ export function AdminMockEditor({
                   value={newCatNameEn}
                   onChange={(e) => {
                     setNewCatNameEn(e.target.value);
-                    if (!newCatSlug) {
+                    if (!editingCategory && !newCatSlug) {
                       setNewCatSlug(
                         e.target.value
                           .toLowerCase()
@@ -1375,11 +1527,11 @@ export function AdminMockEditor({
 
               <div>
                 <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1 font-bengali">
-                  ক্যাটাগরি নাম (Bengali Name)
+                  ক্যাটাগরি নাম (Bengali Name) (Optional)
                 </label>
                 <input
                   type="text"
-                  placeholder="যেমন: পশ্চিমবঙ্গ ফুড এসআই"
+                  placeholder="যেমন: পশ্চিমবঙ্গ ফুড এসআই (ঐচ্ছিক / Optional)"
                   value={newCatNameBn}
                   onChange={(e) => setNewCatNameBn(e.target.value)}
                   className="w-full px-3 py-2 text-xs font-bold border-2 border-slate-300 rounded-xl bg-white text-slate-950 font-bengali focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
@@ -1388,12 +1540,11 @@ export function AdminMockEditor({
 
               <div>
                 <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1">
-                  URL Slug *
+                  URL Slug (Optional)
                 </label>
                 <input
                   type="text"
-                  required
-                  placeholder="e.g. wb-food-si"
+                  placeholder="e.g. wb-food-si (auto-generated if empty)"
                   value={newCatSlug}
                   onChange={(e) => setNewCatSlug(e.target.value)}
                   className="w-full px-3 py-2 text-xs font-bold border-2 border-slate-300 rounded-xl bg-white text-slate-950 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 font-mono"
@@ -1403,18 +1554,30 @@ export function AdminMockEditor({
               <div className="pt-2 flex items-center justify-end space-x-2">
                 <button
                   type="button"
-                  onClick={() => setIsNewCategoryModalOpen(false)}
-                  className="px-4 py-2 text-xs font-black text-slate-700 hover:text-slate-950 hover:bg-slate-200 border border-slate-300 rounded-xl transition-colors"
+                  onClick={() => {
+                    setIsNewCategoryModalOpen(false);
+                    setEditingCategory(null);
+                  }}
+                  className="px-4 py-2 text-xs font-black text-slate-700 hover:text-slate-950 hover:bg-slate-200 border border-slate-300 rounded-xl transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isCreatingCategory || !newCatNameEn.trim()}
-                  className="px-4 py-2 text-xs font-black bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl shadow-xs transition-colors flex items-center space-x-1.5 disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-black bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl shadow-xs transition-colors flex items-center space-x-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  <Plus className="w-4 h-4 stroke-[2.5]" />
-                  <span>{isCreatingCategory ? "Creating..." : "Create Category"}</span>
+                  {editingCategory ? (
+                    <>
+                      <Edit2 className="w-4 h-4 stroke-[2.5]" />
+                      <span>{isCreatingCategory ? "Updating..." : "Update Category"}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                      <span>{isCreatingCategory ? "Creating..." : "Create Category"}</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>

@@ -96,7 +96,13 @@ export default function ExamSessionPage() {
       try {
         const detail = await apiClient.getExamDetail(examId);
         setExamMeta(detail);
-        if (detail.duration_minutes > 30 || detail.exam_type === "FULL_MOCK") {
+        const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+        const requestedMode = urlParams?.get("mode");
+        if (requestedMode === "PRACTICE") {
+          setSelectedMode("PRACTICE");
+        } else if (requestedMode === "EXAM") {
+          setSelectedMode("EXAM");
+        } else if (detail.duration_minutes > 30 || detail.exam_type === "FULL_MOCK") {
           setSelectedMode("EXAM");
         } else {
           setSelectedMode("PRACTICE");

@@ -6,7 +6,7 @@ import re
 import uuid
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File, Form, Header, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File, Form, Header, Query, Response, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, model_validator
 from sqlalchemy import func, select, delete, or_
@@ -28,7 +28,7 @@ from app.db.models.queue import ExamProcessingQueue
 from app.db.models.question import Question, QuestionRevision, QuestionOption
 from app.db.models.user import User
 from app.db.session import get_db
-from app.schemas.category import CategoryResponse, CategoryCreateRequest
+from app.schemas.category import CategoryResponse, CategoryCreateRequest, CategoryUpdateRequest
 from app.schemas.exam import ExamCreate, ExamListItem, ExamCategorySimple
 from app.schemas.question import QuestionCreate, QuestionOptionCreate, QuestionOptionResponse
 from app.services.question_service import QuestionService
@@ -127,7 +127,10 @@ class MockTestSetupRequest(BaseModel):
     id: Optional[uuid.UUID] = None
     title_en: str
     title_bn: str
-    category_slug: str = "wbcs"
+    category_slug: Optional[str] = "wbcs"
+    category_slugs: Optional[List[str]] = None
+    category_ids: Optional[List[uuid.UUID]] = None
+    is_featured: bool = False
     slug: Optional[str] = None
     description_en: Optional[str] = None
     description_bn: Optional[str] = None
@@ -154,6 +157,9 @@ class ExamUpdateRequest(BaseModel):
     subject: Optional[str] = None
     chapter: Optional[str] = None
     suitable_for: Optional[List[str]] = None
+    category_ids: Optional[List[uuid.UUID]] = None
+    category_slugs: Optional[List[str]] = None
+    is_featured: Optional[bool] = None
     duration_minutes: Optional[int] = None
     total_marks: Optional[Decimal] = None
     positive_marks_per_question: Optional[Decimal] = None
@@ -340,41 +346,75 @@ async def get_all_admin_exams(
     """Lists all mock tests (including drafts and published) for administration."""
     query = (
         select(Exam)
-        .options(selectinload(Exam.category), selectinload(Exam.exam_questions))
+        .options(
+            selectinload(Exam.category),
+            selectinload(Exam.categories),
+            selectinload(Exam.exam_questions),
+        )
         .order_by(Exam.created_at.desc())
     )
     res = await db.execute(query)
     exams = res.scalars().all()
 
-    return [
-        ExamListItem(
-            id=e.id,
-            slug=e.slug,
-            title_en=e.title_en,
-            title_bn=e.title_bn,
-            description_en=e.description_en,
-            description_bn=e.description_bn,
-            category=ExamCategorySimple(
+    items = []
+    for e in exams:
+        primary_cat = (
+            ExamCategorySimple(
                 id=e.category.id,
                 slug=e.category.slug,
                 name_en=e.category.name_en,
                 name_bn=e.category.name_bn,
-            ),
-            subject=e.subject,
-            chapter=e.chapter,
-            suitable_for=e.suitable_for or [],
-            exam_type=e.exam_type,
-            duration_minutes=e.duration_minutes,
-            total_marks=e.total_marks,
-            positive_marks_per_question=e.positive_marks_per_question,
-            negative_marks_per_question=e.negative_marks_per_question,
-            pass_percentage=e.pass_percentage,
-            is_published=e.is_published,
-            is_free=e.is_free,
-            question_count=len(e.exam_questions),
+            )
+            if e.category
+            else (
+                ExamCategorySimple(
+                    id=e.categories[0].id,
+                    slug=e.categories[0].slug,
+                    name_en=e.categories[0].name_en,
+                    name_bn=e.categories[0].name_bn,
+                )
+                if e.categories
+                else None
+            )
         )
-        for e in exams
-    ]
+
+        all_cats = [
+            ExamCategorySimple(
+                id=c.id,
+                slug=c.slug,
+                name_en=c.name_en,
+                name_bn=c.name_bn,
+            )
+            for c in (e.categories or ([e.category] if e.category else []))
+        ]
+
+        items.append(
+            ExamListItem(
+                id=e.id,
+                slug=e.slug,
+                title_en=e.title_en,
+                title_bn=e.title_bn,
+                description_en=e.description_en,
+                description_bn=e.description_bn,
+                category=primary_cat,
+                categories=all_cats,
+                is_featured=e.is_featured,
+                subject=e.subject,
+                chapter=e.chapter,
+                suitable_for=e.suitable_for or [],
+                exam_type=e.exam_type,
+                duration_minutes=e.duration_minutes,
+                total_marks=e.total_marks,
+                positive_marks_per_question=e.positive_marks_per_question,
+                negative_marks_per_question=e.negative_marks_per_question,
+                pass_percentage=e.pass_percentage,
+                is_published=e.is_published,
+                is_free=e.is_free,
+                question_count=len(e.exam_questions),
+            )
+        )
+
+    return items
 
 
 @router.get("/exams/{exam_id}", response_model=AdminExamDetailResponse)
@@ -472,8 +512,13 @@ async def update_mock_test_metadata(
     admin: AuthenticatedUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Edit exam metadata (title, duration, marks, negative mark, is_published, is_free)."""
-    exam = await db.get(Exam, exam_id)
+    """Edit exam metadata (title, duration, marks, negative mark, is_published, is_free, is_featured, categories)."""
+    res = await db.execute(
+        select(Exam)
+        .options(selectinload(Exam.category), selectinload(Exam.categories), selectinload(Exam.exam_questions))
+        .where(Exam.id == exam_id)
+    )
+    exam = res.scalar_one_or_none()
     if not exam:
         raise NotFoundException("Exam not found")
 
@@ -505,6 +550,28 @@ async def update_mock_test_metadata(
         exam.is_published = payload.is_published
     if payload.is_free is not None:
         exam.is_free = payload.is_free
+    if payload.is_featured is not None:
+        exam.is_featured = payload.is_featured
+
+    # Update categories if specified
+    if payload.category_ids is not None:
+        if payload.category_ids:
+            c_res = await db.execute(select(ExamCategory).where(ExamCategory.id.in_(payload.category_ids)))
+            exam.categories = list(c_res.scalars().all())
+            if exam.categories:
+                exam.category_id = exam.categories[0].id
+                exam.category = exam.categories[0]
+        else:
+            exam.categories = []
+    elif payload.category_slugs is not None:
+        if payload.category_slugs:
+            c_res = await db.execute(select(ExamCategory).where(ExamCategory.slug.in_(payload.category_slugs)))
+            exam.categories = list(c_res.scalars().all())
+            if exam.categories:
+                exam.category_id = exam.categories[0].id
+                exam.category = exam.categories[0]
+        else:
+            exam.categories = []
 
     if any(
         x is not None
@@ -518,7 +585,37 @@ async def update_mock_test_metadata(
         exam.version = (getattr(exam, "version", 1) or 1) + 1
 
     await db.commit()
-    await db.refresh(exam, ["category", "exam_questions"])
+    await db.refresh(exam, ["category", "categories", "exam_questions"])
+
+    primary_cat = (
+        ExamCategorySimple(
+            id=exam.category.id,
+            slug=exam.category.slug,
+            name_en=exam.category.name_en,
+            name_bn=exam.category.name_bn,
+        )
+        if exam.category
+        else (
+            ExamCategorySimple(
+                id=exam.categories[0].id,
+                slug=exam.categories[0].slug,
+                name_en=exam.categories[0].name_en,
+                name_bn=exam.categories[0].name_bn,
+            )
+            if exam.categories
+            else None
+        )
+    )
+
+    all_cats = [
+        ExamCategorySimple(
+            id=c.id,
+            slug=c.slug,
+            name_en=c.name_en,
+            name_bn=c.name_bn,
+        )
+        for c in (exam.categories or ([exam.category] if exam.category else []))
+    ]
 
     return ExamListItem(
         id=exam.id,
@@ -527,12 +624,89 @@ async def update_mock_test_metadata(
         title_bn=exam.title_bn,
         description_en=exam.description_en,
         description_bn=exam.description_bn,
-        category=ExamCategorySimple(
+        category=primary_cat,
+        categories=all_cats,
+        is_featured=exam.is_featured,
+        subject=exam.subject,
+        chapter=exam.chapter,
+        suitable_for=exam.suitable_for or [],
+        exam_type=exam.exam_type,
+        duration_minutes=exam.duration_minutes,
+        total_marks=exam.total_marks,
+        positive_marks_per_question=exam.positive_marks_per_question,
+        negative_marks_per_question=exam.negative_marks_per_question,
+        pass_percentage=exam.pass_percentage,
+        is_published=exam.is_published,
+        is_free=exam.is_free,
+        question_count=len(exam.exam_questions),
+    )
+
+
+@router.patch("/exams/{exam_id}/featured", response_model=ExamListItem)
+async def toggle_exam_featured(
+    exam_id: uuid.UUID,
+    is_featured: Optional[bool] = Query(None),
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Toggle or set the is_featured state of a mock test directly from admin list."""
+    res = await db.execute(
+        select(Exam)
+        .options(selectinload(Exam.category), selectinload(Exam.categories), selectinload(Exam.exam_questions))
+        .where(Exam.id == exam_id)
+    )
+    exam = res.scalar_one_or_none()
+    if not exam:
+        raise NotFoundException("Exam not found")
+
+    if is_featured is None:
+        exam.is_featured = not exam.is_featured
+    else:
+        exam.is_featured = is_featured
+
+    await db.commit()
+    await db.refresh(exam, ["category", "categories", "exam_questions"])
+
+    primary_cat = (
+        ExamCategorySimple(
             id=exam.category.id,
             slug=exam.category.slug,
             name_en=exam.category.name_en,
             name_bn=exam.category.name_bn,
-        ),
+        )
+        if exam.category
+        else (
+            ExamCategorySimple(
+                id=exam.categories[0].id,
+                slug=exam.categories[0].slug,
+                name_en=exam.categories[0].name_en,
+                name_bn=exam.categories[0].name_bn,
+            )
+            if exam.categories
+            else None
+        )
+    )
+
+    all_cats = [
+        ExamCategorySimple(
+            id=c.id,
+            slug=c.slug,
+            name_en=c.name_en,
+            name_bn=c.name_bn,
+        )
+        for c in (exam.categories or ([exam.category] if exam.category else []))
+    ]
+
+    return ExamListItem(
+        id=exam.id,
+        slug=exam.slug,
+        title_en=exam.title_en,
+        title_bn=exam.title_bn,
+        description_en=exam.description_en,
+        description_bn=exam.description_bn,
+        category=primary_cat,
+        categories=all_cats,
+        is_featured=exam.is_featured,
         subject=exam.subject,
         chapter=exam.chapter,
         suitable_for=exam.suitable_for or [],
@@ -570,33 +744,185 @@ async def create_exam_category(
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new exam category directly from Admin Panel."""
-    raw_slug = payload.slug or payload.name_en.lower()
+    name_en = payload.name_en.strip() if payload.name_en else ""
+    if not name_en:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Category English name is required.",
+        )
+
+    name_bn = payload.name_bn.strip() if payload.name_bn and payload.name_bn.strip() else None
+
+    raw_slug = payload.slug or name_en.lower()
     clean_slug = re.sub(r"[^a-z0-9]+", "-", raw_slug.lower()).strip("-")
     if not clean_slug:
         clean_slug = f"cat-{uuid.uuid4().hex[:6]}"
 
+    # Case-insensitive deduplication check on slug or name_en
     res = await db.execute(
         select(ExamCategory)
-        .options(selectinload(ExamCategory.subjects))
-        .where(ExamCategory.slug == clean_slug)
+        .where(
+            or_(
+                ExamCategory.slug == clean_slug,
+                func.lower(ExamCategory.name_en) == func.lower(name_en),
+            )
+        )
     )
     existing = res.scalar_one_or_none()
     if existing:
-        return existing
+        return ExamCategorySimple(
+            id=existing.id,
+            slug=existing.slug,
+            name_en=existing.name_en,
+            name_bn=existing.name_bn,
+            description_en=existing.description_en,
+            is_active=existing.is_active,
+        )
 
     cat = ExamCategory(
         id=uuid.uuid4(),
         slug=clean_slug,
-        name_en=payload.name_en.strip(),
-        name_bn=payload.name_bn.strip() if payload.name_bn else payload.name_en.strip(),
-        description_en=payload.description_en,
+        name_en=name_en,
+        name_bn=name_bn,
+        description_en=payload.description_en.strip() if payload.description_en else None,
         is_active=True,
     )
     db.add(cat)
     await db.commit()
     await db.refresh(cat)
-    cat.subjects = []
-    return cat
+    return ExamCategorySimple(
+        id=cat.id,
+        slug=cat.slug,
+        name_en=cat.name_en,
+        name_bn=cat.name_bn,
+        description_en=cat.description_en,
+        is_active=cat.is_active,
+    )
+
+
+@router.put("/categories/{category_identifier}", response_model=ExamCategorySimple)
+async def update_exam_category(
+    category_identifier: str,
+    payload: CategoryUpdateRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update an existing exam category / tag."""
+    cat_query = select(ExamCategory)
+    try:
+        cat_uuid = uuid.UUID(category_identifier)
+        cat_query = cat_query.where(ExamCategory.id == cat_uuid)
+    except ValueError:
+        cat_query = cat_query.where(ExamCategory.slug == category_identifier)
+
+    res = await db.execute(cat_query)
+    cat = res.scalar_one_or_none()
+    if not cat:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Category not found.",
+        )
+
+    if payload.name_en is not None:
+        name_en = payload.name_en.strip()
+        if not name_en:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Category English name cannot be empty.",
+            )
+        dup_name = await db.execute(
+            select(ExamCategory).where(
+                func.lower(ExamCategory.name_en) == func.lower(name_en),
+                ExamCategory.id != cat.id,
+            )
+        )
+        if dup_name.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Another category with name '{name_en}' already exists.",
+            )
+        cat.name_en = name_en
+
+    if payload.name_bn is not None:
+        cat.name_bn = payload.name_bn.strip() if payload.name_bn and payload.name_bn.strip() else None
+
+    if payload.slug is not None:
+        raw_slug = payload.slug.strip()
+        clean_slug = re.sub(r"[^a-z0-9]+", "-", raw_slug.lower()).strip("-")
+        if not clean_slug:
+            clean_slug = f"cat-{uuid.uuid4().hex[:6]}"
+        dup_slug = await db.execute(
+            select(ExamCategory).where(
+                ExamCategory.slug == clean_slug,
+                ExamCategory.id != cat.id,
+            )
+        )
+        if dup_slug.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Another category with slug '{clean_slug}' already exists.",
+            )
+        cat.slug = clean_slug
+
+    if payload.description_en is not None:
+        cat.description_en = payload.description_en.strip() if payload.description_en.strip() else None
+
+    if payload.is_active is not None:
+        cat.is_active = payload.is_active
+
+    await db.commit()
+    await db.refresh(cat)
+
+    return ExamCategorySimple(
+        id=cat.id,
+        slug=cat.slug,
+        name_en=cat.name_en,
+        name_bn=cat.name_bn,
+        description_en=cat.description_en,
+        is_active=cat.is_active,
+    )
+
+
+@router.delete("/categories/{category_identifier}", status_code=status.HTTP_200_OK)
+async def delete_exam_category(
+    category_identifier: str,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete an exam category / tag safely without deleting associated mock tests."""
+    cat_query = select(ExamCategory)
+    try:
+        cat_uuid = uuid.UUID(category_identifier)
+        cat_query = cat_query.where(ExamCategory.id == cat_uuid)
+    except ValueError:
+        cat_query = cat_query.where(ExamCategory.slug == category_identifier)
+
+    res = await db.execute(cat_query)
+    cat = res.scalar_one_or_none()
+    if not cat:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Category not found.",
+        )
+
+    deleted_info = {
+        "status": "deleted",
+        "id": str(cat.id),
+        "slug": cat.slug,
+        "name_en": cat.name_en,
+    }
+
+    # If any exams have legacy category_id == cat.id, set category_id to NULL
+    await db.execute(
+        Exam.__table__.update()
+        .where(Exam.category_id == cat.id)
+        .values(category_id=None)
+    )
+
+    await db.delete(cat)
+    await db.commit()
+
+    return deleted_info
 
 
 @router.get("/exams/{exam_id}/export-csv")
@@ -906,18 +1232,31 @@ async def upload_exam_questions_file(
         )
         db.add(eq)
 
+    completed_solutions = sum(1 for q in parsed_questions if q.get("explanation_en") or q.get("explanation_bn"))
     exam.ai_total_questions = len(parsed_questions)
-    exam.ai_processed_questions = sum(1 for q in parsed_questions if q.get("explanation_en") or q.get("explanation_bn"))
+    exam.ai_processed_questions = completed_solutions
+
+    # Zero-Cost Optimization: If all questions already have explanations in sheet, skip AI queue entirely!
+    if completed_solutions >= len(parsed_questions) and len(parsed_questions) > 0:
+        exam.ai_processing_status = "COMPLETED"
+        await db.commit()
+        return ExamUploadResponse(
+            exam_id=exam.id,
+            total_uploaded=len(parsed_questions),
+            status="COMPLETED",
+            message=f"All {len(parsed_questions)} questions uploaded with complete pre-existing solutions. AI background generation skipped (zero API cost).",
+        )
+
     await db.commit()
 
-    # Enqueue job in persistent database queue
+    # Enqueue job in persistent database queue for missing solutions
     job = await enqueue_exam_processing(db, exam.id, explicit_api_key=x_gemini_key)
 
     return ExamUploadResponse(
         exam_id=exam.id,
         total_uploaded=len(parsed_questions),
         status=job.status,
-        message=f"Questions uploaded successfully. Job {job.id} enqueued in persistent processing queue.",
+        message=f"Questions uploaded successfully. Job {job.id} enqueued in persistent processing queue for {len(parsed_questions) - completed_solutions} questions.",
     )
 
 
@@ -1298,32 +1637,60 @@ async def setup_custom_mock_test(
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new Mock Test with name, rules, and attached question sheet."""
-    # 1. Resolve Category
-    cat_res = await db.execute(select(ExamCategory).where(ExamCategory.slug == payload.category_slug))
-    category = cat_res.scalar_one_or_none()
-    if not category:
+    # 1. Resolve Category (supports multi-category selection with single fallback)
+    resolved_categories: List[ExamCategory] = []
+    if payload.category_ids:
+        c_res = await db.execute(select(ExamCategory).where(ExamCategory.id.in_(payload.category_ids)))
+        resolved_categories = list(c_res.scalars().all())
+    elif payload.category_slugs:
+        c_res = await db.execute(select(ExamCategory).where(ExamCategory.slug.in_(payload.category_slugs)))
+        resolved_categories = list(c_res.scalars().all())
+    elif payload.category_slug:
+        c_res = await db.execute(select(ExamCategory).where(ExamCategory.slug == payload.category_slug))
+        cat = c_res.scalar_one_or_none()
+        if cat:
+            resolved_categories = [cat]
+
+    if not resolved_categories:
         cat_res = await db.execute(select(ExamCategory).limit(1))
-        category = cat_res.scalar_one_or_none()
-        if not category:
-            category = ExamCategory(
+        first_cat = cat_res.scalar_one_or_none()
+        if first_cat:
+            resolved_categories = [first_cat]
+        else:
+            first_cat = ExamCategory(
                 id=uuid.uuid4(),
                 slug="wbcs",
                 name_en="West Bengal Civil Service (WBCS)",
                 name_bn="ওয়েস্ট বেঙ্গল সিভিল সার্ভিস (WBCS)",
             )
-            db.add(category)
+            db.add(first_cat)
             await db.flush()
+            resolved_categories = [first_cat]
+
+    category = resolved_categories[0]
 
     # Check if this is an update to an existing exam (by ID or existing slug)
     existing_exam: Optional[Exam] = None
     if payload.id:
-        existing_exam = await db.get(Exam, payload.id)
+        res = await db.execute(
+            select(Exam)
+            .options(selectinload(Exam.category), selectinload(Exam.categories), selectinload(Exam.exam_questions))
+            .where(Exam.id == payload.id)
+        )
+        existing_exam = res.scalar_one_or_none()
     if not existing_exam and payload.slug:
-        res = await db.execute(select(Exam).where(Exam.slug == payload.slug))
+        res = await db.execute(
+            select(Exam)
+            .options(selectinload(Exam.category), selectinload(Exam.categories), selectinload(Exam.exam_questions))
+            .where(Exam.slug == payload.slug)
+        )
         existing_exam = res.scalar_one_or_none()
 
     if existing_exam:
         existing_exam.category_id = category.id
+        existing_exam.category = category
+        existing_exam.categories = resolved_categories
+        existing_exam.is_featured = payload.is_featured
         existing_exam.title_en = payload.title_en
         existing_exam.title_bn = payload.title_bn
         existing_exam.description_en = payload.description_en
@@ -1346,7 +1713,7 @@ async def setup_custom_mock_test(
             await db.execute(delete(ExamQuestion).where(ExamQuestion.exam_id == exam.id))
             await db.flush()
     else:
-        base_slug = payload.slug or f"{payload.category_slug}-{uuid.uuid4().hex[:8]}"
+        base_slug = payload.slug or f"{payload.category_slug or 'mock'}-{uuid.uuid4().hex[:8]}"
         slug_check = await db.execute(select(Exam).where(Exam.slug == base_slug))
         if slug_check.scalar_one_or_none():
             generated_slug = f"{base_slug}-{uuid.uuid4().hex[:6]}"
@@ -1356,6 +1723,9 @@ async def setup_custom_mock_test(
         exam = Exam(
             id=uuid.uuid4(),
             category_id=category.id,
+            category=category,
+            categories=resolved_categories,
+            is_featured=payload.is_featured,
             slug=generated_slug,
             title_en=payload.title_en,
             title_bn=payload.title_bn,
@@ -1465,12 +1835,24 @@ async def setup_custom_mock_test(
         exam.version = (getattr(exam, "version", 1) or 1) + 1
 
     await db.commit()
-    await db.refresh(exam, ["category", "exam_questions"])
+    await db.refresh(exam, ["category", "categories", "exam_questions"])
 
     if payload.pregenerate_ai_solutions and payload.questions:
         exam.ai_total_questions = len(payload.questions)
         await db.commit()
         await enqueue_exam_processing(db, exam.id, explicit_api_key=x_gemini_key)
+
+    await db.refresh(exam, ["category", "categories", "exam_questions"])
+
+    all_cats = [
+        ExamCategorySimple(
+            id=c.id,
+            slug=c.slug,
+            name_en=c.name_en,
+            name_bn=c.name_bn,
+        )
+        for c in (exam.categories or ([category] if category else []))
+    ]
 
     return ExamListItem(
         id=exam.id,
@@ -1485,6 +1867,8 @@ async def setup_custom_mock_test(
             name_en=category.name_en,
             name_bn=category.name_bn,
         ),
+        categories=all_cats,
+        is_featured=exam.is_featured,
         subject=exam.subject,
         chapter=exam.chapter,
         suitable_for=exam.suitable_for or [],

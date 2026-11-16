@@ -2,7 +2,7 @@ from __future__ import annotations
 import uuid
 from decimal import Decimal
 from typing import TYPE_CHECKING, List, Optional
-from sqlalchemy import Boolean, ForeignKey, Integer, Numeric, String, UniqueConstraint, JSON
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, Numeric, String, Table, UniqueConstraint, JSON
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -15,15 +15,36 @@ if TYPE_CHECKING:
     from app.db.models.queue import ExamProcessingQueue
 
 
+exam_category_associations = Table(
+    "exam_category_associations",
+    Base.metadata,
+    Column(
+        "exam_id",
+        UUID(as_uuid=True),
+        ForeignKey("exams.id", ondelete="CASCADE"),
+        primary_key=True,
+        nullable=False,
+    ),
+    Column(
+        "category_id",
+        UUID(as_uuid=True),
+        ForeignKey("exam_categories.id", ondelete="CASCADE"),
+        primary_key=True,
+        nullable=False,
+    ),
+)
+
+
 class Exam(Base, TimestampMixin):
     __tablename__ = "exams"
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    category_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("exam_categories.id", ondelete="RESTRICT"), nullable=False
+    category_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("exam_categories.id", ondelete="SET NULL"), nullable=True
     )
+    is_featured: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     slug: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
     title_en: Mapped[str] = mapped_column(String(255), nullable=False)
     title_bn: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -66,7 +87,13 @@ class Exam(Base, TimestampMixin):
     ai_total_questions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     ai_processed_questions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
-    category: Mapped["ExamCategory"] = relationship("ExamCategory", back_populates="exams")
+    category: Mapped[Optional["ExamCategory"]] = relationship("ExamCategory", back_populates="exams")
+    categories: Mapped[List["ExamCategory"]] = relationship(
+        "ExamCategory",
+        secondary=exam_category_associations,
+        back_populates="linked_exams",
+        lazy="selectin",
+    )
     exam_questions: Mapped[List["ExamQuestion"]] = relationship(
         "ExamQuestion",
         back_populates="exam",

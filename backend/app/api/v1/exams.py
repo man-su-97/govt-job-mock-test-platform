@@ -37,6 +37,7 @@ async def list_exams(
     chapter: Optional[str] = Query(None),
     exam_type: Optional[str] = Query(None),
     is_free: Optional[bool] = Query(None),
+    is_featured: Optional[bool] = Query(None),
     subject_slug: Optional[str] = Query(None),
     topic_slug: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
@@ -45,16 +46,21 @@ async def list_exams(
 ):
     query = (
         select(Exam)
-        .join(Exam.category)
         .options(
             selectinload(Exam.category),
+            selectinload(Exam.categories),
             selectinload(Exam.exam_questions),
         )
         .where(Exam.is_published.is_(True))
     )
 
     if category_slug:
-        query = query.where(ExamCategory.slug == category_slug)
+        query = query.where(
+            or_(
+                Exam.category.has(ExamCategory.slug == category_slug),
+                Exam.categories.any(ExamCategory.slug == category_slug),
+            )
+        )
     if subject and subject.strip().lower() != "all":
         query = query.where(func.lower(Exam.subject) == subject.strip().lower())
     if chapter and chapter.strip().lower() != "all":
@@ -63,6 +69,8 @@ async def list_exams(
         query = query.where(Exam.exam_type == exam_type)
     if is_free is not None:
         query = query.where(Exam.is_free.is_(is_free))
+    if is_featured is not None:
+        query = query.where(Exam.is_featured.is_(is_featured))
 
     if subject_slug or topic_slug:
         query = (
@@ -92,34 +100,62 @@ async def list_exams(
     result = await db.execute(paged_query)
     exams = result.scalars().all()
 
-    items = [
-        ExamListItem(
-            id=exam.id,
-            slug=exam.slug,
-            title_en=exam.title_en,
-            title_bn=exam.title_bn,
-            description_en=exam.description_en,
-            description_bn=exam.description_bn,
-            category=ExamCategorySimple(
+    items = []
+    for exam in exams:
+        primary_cat = (
+            ExamCategorySimple(
                 id=exam.category.id,
                 slug=exam.category.slug,
                 name_en=exam.category.name_en,
                 name_bn=exam.category.name_bn,
-            ),
-            subject=exam.subject,
-            chapter=exam.chapter,
-            suitable_for=exam.suitable_for or [],
-            exam_type=exam.exam_type,
-            duration_minutes=exam.duration_minutes,
-            total_marks=exam.total_marks,
-            positive_marks_per_question=exam.positive_marks_per_question,
-            negative_marks_per_question=exam.negative_marks_per_question,
-            pass_percentage=exam.pass_percentage,
-            is_free=exam.is_free,
-            question_count=len(exam.exam_questions),
+            )
+            if exam.category
+            else (
+                ExamCategorySimple(
+                    id=exam.categories[0].id,
+                    slug=exam.categories[0].slug,
+                    name_en=exam.categories[0].name_en,
+                    name_bn=exam.categories[0].name_bn,
+                )
+                if exam.categories
+                else None
+            )
         )
-        for exam in exams
-    ]
+
+        all_cats = [
+            ExamCategorySimple(
+                id=c.id,
+                slug=c.slug,
+                name_en=c.name_en,
+                name_bn=c.name_bn,
+            )
+            for c in (exam.categories or ([exam.category] if exam.category else []))
+        ]
+
+        items.append(
+            ExamListItem(
+                id=exam.id,
+                slug=exam.slug,
+                title_en=exam.title_en,
+                title_bn=exam.title_bn,
+                description_en=exam.description_en,
+                description_bn=exam.description_bn,
+                category=primary_cat,
+                categories=all_cats,
+                is_featured=exam.is_featured,
+                subject=exam.subject,
+                chapter=exam.chapter,
+                suitable_for=exam.suitable_for or [],
+                exam_type=exam.exam_type,
+                duration_minutes=exam.duration_minutes,
+                total_marks=exam.total_marks,
+                positive_marks_per_question=exam.positive_marks_per_question,
+                negative_marks_per_question=exam.negative_marks_per_question,
+                pass_percentage=exam.pass_percentage,
+                is_free=exam.is_free,
+                question_count=len(exam.exam_questions),
+            )
+        )
 
     return ExamListResponse(items=items, total=total, page=page, limit=limit)
 
@@ -156,6 +192,7 @@ async def get_exam(exam_id: str, db: AsyncSession = Depends(get_db)):
         select(Exam)
         .options(
             selectinload(Exam.category),
+            selectinload(Exam.categories),
             selectinload(Exam.exam_questions),
         )
         .where(where_clause, Exam.is_published.is_(True))
@@ -165,6 +202,36 @@ async def get_exam(exam_id: str, db: AsyncSession = Depends(get_db)):
     if not exam:
         raise NotFoundException("Examination not found")
 
+    primary_cat = (
+        ExamCategorySimple(
+            id=exam.category.id,
+            slug=exam.category.slug,
+            name_en=exam.category.name_en,
+            name_bn=exam.category.name_bn,
+        )
+        if exam.category
+        else (
+            ExamCategorySimple(
+                id=exam.categories[0].id,
+                slug=exam.categories[0].slug,
+                name_en=exam.categories[0].name_en,
+                name_bn=exam.categories[0].name_bn,
+            )
+            if exam.categories
+            else None
+        )
+    )
+
+    all_cats = [
+        ExamCategorySimple(
+            id=c.id,
+            slug=c.slug,
+            name_en=c.name_en,
+            name_bn=c.name_bn,
+        )
+        for c in (exam.categories or ([exam.category] if exam.category else []))
+    ]
+
     return ExamListItem(
         id=exam.id,
         slug=exam.slug,
@@ -172,12 +239,9 @@ async def get_exam(exam_id: str, db: AsyncSession = Depends(get_db)):
         title_bn=exam.title_bn,
         description_en=exam.description_en,
         description_bn=exam.description_bn,
-        category=ExamCategorySimple(
-            id=exam.category.id,
-            slug=exam.category.slug,
-            name_en=exam.category.name_en,
-            name_bn=exam.category.name_bn,
-        ),
+        category=primary_cat,
+        categories=all_cats,
+        is_featured=exam.is_featured,
         subject=exam.subject,
         chapter=exam.chapter,
         suitable_for=exam.suitable_for or [],

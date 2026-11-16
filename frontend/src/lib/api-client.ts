@@ -158,6 +158,7 @@ class ApiClient {
           chapter?: string;
           examType?: string;
           isFree?: boolean;
+          isFeatured?: boolean;
         }
       | string
   ): Promise<{ items: ExamListItem[]; total: number }> {
@@ -174,6 +175,7 @@ class ApiClient {
       }
       if (params.examType) url.searchParams.append("exam_type", params.examType);
       if (params.isFree !== undefined) url.searchParams.append("is_free", String(params.isFree));
+      if (params.isFeatured !== undefined) url.searchParams.append("is_featured", String(params.isFeatured));
     }
     const res = await fetch(url.toString(), {
       headers: this.getHeaders(),
@@ -209,9 +211,9 @@ class ApiClient {
   }
 
   async createCategory(payload: {
-    slug: string;
+    slug?: string;
     name_en: string;
-    name_bn?: string;
+    name_bn?: string | null;
     description_en?: string;
     icon_name?: string;
   }): Promise<CategoryHierarchy> {
@@ -227,6 +229,70 @@ class ApiClient {
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || "Failed to create exam category");
+    }
+    return res.json();
+  }
+
+  async updateCategory(
+    categoryIdentifier: string,
+    payload: {
+      name_en?: string;
+      name_bn?: string | null;
+      slug?: string;
+      description_en?: string;
+    }
+  ): Promise<CategoryHierarchy> {
+    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
+    const res = await fetch(
+      `${getApiBaseUrl()}/admin/categories/${encodeURIComponent(categoryIdentifier)}`,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to update exam category");
+    }
+    return res.json();
+  }
+
+  async deleteCategory(categoryIdentifier: string): Promise<void> {
+    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
+    const res = await fetch(
+      `${getApiBaseUrl()}/admin/categories/${encodeURIComponent(categoryIdentifier)}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to delete exam category");
+    }
+  }
+
+  async toggleExamFeatured(examId: string, isFeatured?: boolean): Promise<ExamListItem> {
+    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
+    const url = buildApiUrl(`/admin/exams/${examId}/featured`);
+    if (isFeatured !== undefined) {
+      url.searchParams.append("is_featured", String(isFeatured));
+    }
+    const res = await fetch(url.toString(), {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to toggle featured status");
     }
     return res.json();
   }

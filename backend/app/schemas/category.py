@@ -28,7 +28,7 @@ class CategoryResponse(BaseModel):
     id: uuid.UUID
     slug: str
     name_en: str
-    name_bn: str
+    name_bn: Optional[str] = None
     description_en: Optional[str] = None
     is_active: bool
     subjects: List[SubjectBase] = []
@@ -43,3 +43,12 @@ class CategoryCreateRequest(BaseModel):
     slug: Optional[str] = None
     description_en: Optional[str] = None
     icon_name: Optional[str] = None
+
+
+class CategoryUpdateRequest(BaseModel):
+    name_en: Optional[str] = None
+    name_bn: Optional[str] = None
+    slug: Optional[str] = None
+    description_en: Optional[str] = None
+    icon_name: Optional[str] = None
+    is_active: Optional[bool] = None

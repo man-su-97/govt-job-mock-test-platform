@@ -22,7 +22,10 @@ export interface MockTestFormData {
   id?: string;
   title_en: string;
   title_bn: string;
-  category_slug: string;
+  category_slug?: string;
+  category_slugs?: string[];
+  category_ids?: string[];
+  is_featured?: boolean;
   slug?: string;
   description_en?: string;
   description_bn?: string;

@@ -96,10 +96,23 @@ export const DashboardView: React.FC = () => {
   const loadExams = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await apiClient.getExams({
+      const isDefaultView = selectedSubject === "All" && selectedChapter === "All";
+
+      let res = await apiClient.getExams({
         subject: selectedSubject !== "All" ? selectedSubject : undefined,
         chapter: selectedChapter !== "All" ? selectedChapter : undefined,
+        isFeatured: isDefaultView ? true : undefined,
       });
+
+      // Fallback: If 0 exams are flagged as featured yet on default view, fetch all live exams
+      // so student front page is never empty while admin configures featured mocks
+      if (isDefaultView && (!res.items || res.items.length === 0)) {
+        res = await apiClient.getExams({
+          subject: undefined,
+          chapter: undefined,
+        });
+      }
+
       setExams(res.items || []);
     } catch (err) {
       console.warn("Failed to load exams from API:", err);

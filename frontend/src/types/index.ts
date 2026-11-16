@@ -17,7 +17,7 @@ export interface ExamCategory {
   id: string;
   slug: string;
   name_en: string;
-  name_bn: string;
+  name_bn?: string | null;
 }
 
 export interface ExamListItem {
@@ -27,7 +27,9 @@ export interface ExamListItem {
   title_bn: string;
   description_en: string | null;
   description_bn: string | null;
-  category: ExamCategory;
+  category?: ExamCategory | null;
+  categories?: ExamCategory[];
+  is_featured?: boolean;
   subject?: string | null;
   chapter?: string | null;
   suitable_for?: string[];
@@ -140,7 +142,7 @@ export interface CategoryHierarchy {
   id: string;
   slug: string;
   name_en: string;
-  name_bn: string;
+  name_bn?: string | null;
   description_en: string | null;
   is_active: boolean;
   subjects: SubjectItem[];

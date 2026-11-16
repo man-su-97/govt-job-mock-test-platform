@@ -7,7 +7,11 @@ echo "=========================================================="
 echo ""
 
 echo "[1/3] Running Backend Unit & Business Logic Tests..."
-python3 -m unittest discover backend/tests -v
+if command -v docker &> /dev/null && docker ps -q -f name=wb_mock_api | grep -q .; then
+  docker exec wb_mock_api python -m unittest discover tests -v
+else
+  python3 -m unittest discover backend/tests -v
+fi
 echo "✓ All backend unit tests passed."
 echo ""
 

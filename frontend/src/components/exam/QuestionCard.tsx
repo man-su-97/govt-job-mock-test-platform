@@ -287,8 +287,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                 </div>
               )}
 
-              {/* On-demand AI Generation Button if explanation missing or to get deeper steps */}
-              {(!hasStoredExplanation || !aiExplanation) && !isGeneratingAi && (
+              {/* On-demand AI Generation Button ONLY if stored explanation is missing */}
+              {!hasStoredExplanation && !aiExplanation && !isGeneratingAi && (
                 <div className="pt-2 border-t border-slate-200/80">
                   <button
                     type="button"

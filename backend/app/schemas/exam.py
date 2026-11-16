@@ -8,7 +8,7 @@ class ExamCategorySimple(BaseModel):
     id: uuid.UUID
     slug: str
     name_en: str
-    name_bn: str
+    name_bn: Optional[str] = None
     description_en: Optional[str] = None
     icon_name: Optional[str] = None
     is_active: bool = True
@@ -24,7 +24,9 @@ class ExamListItem(BaseModel):
     title_bn: str
     description_en: Optional[str] = None
     description_bn: Optional[str] = None
-    category: ExamCategorySimple
+    category: Optional[ExamCategorySimple] = None
+    categories: List[ExamCategorySimple] = []
+    is_featured: bool = False
     subject: Optional[str] = None
     chapter: Optional[str] = None
     suitable_for: List[str] = []
@@ -50,7 +52,9 @@ class ExamListResponse(BaseModel):
 
 
 class ExamCreate(BaseModel):
-    category_id: uuid.UUID
+    category_id: Optional[uuid.UUID] = None
+    category_ids: List[uuid.UUID] = []
+    is_featured: bool = False
     slug: str
     title_en: str
     title_bn: str

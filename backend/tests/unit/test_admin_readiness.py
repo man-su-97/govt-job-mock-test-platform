@@ -69,6 +69,89 @@ class TestAdminReadiness(unittest.TestCase):
             slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
             self.assertEqual(slug, expected_slug)
 
+    def test_category_create_optional_bengali_name(self):
+        """Verify that CategoryCreateRequest allows Bengali name to be None or empty."""
+        from app.schemas.category import CategoryCreateRequest
+
+        # Case 1: English name only (bengali omitted)
+        req1 = CategoryCreateRequest(name_en="WB Food SI")
+        self.assertEqual(req1.name_en, "WB Food SI")
+        self.assertIsNone(req1.name_bn)
+
+        # Case 2: Bengali name provided
+        req2 = CategoryCreateRequest(name_en="WBCS", name_bn="ডব্লিউবিসিএস")
+        self.assertEqual(req2.name_bn, "ডব্লিউবিসিএস")
+
+    def test_exam_list_item_multi_categories_and_is_featured(self):
+        """Verify that ExamListItem supports multiple categories and is_featured flag."""
+        import uuid
+        from decimal import Decimal
+        from app.schemas.exam import ExamListItem, ExamCategorySimple
+
+        cat1 = ExamCategorySimple(
+            id=uuid.uuid4(),
+            slug="wbcs",
+            name_en="WBCS",
+            name_bn="ডব্লিউবিসিএস",
+        )
+        cat2 = ExamCategorySimple(
+            id=uuid.uuid4(),
+            slug="clerkship",
+            name_en="WBPSC Clerkship",
+            name_bn=None,
+        )
+
+        item = ExamListItem(
+            id=uuid.uuid4(),
+            slug="wbcs-mock-1",
+            title_en="WBCS Mock 1",
+            title_bn="ডব্লিউবিসিএস মক ১",
+            category=cat1,
+            categories=[cat1, cat2],
+            is_featured=True,
+            exam_type="FULL_MOCK",
+            duration_minutes=120,
+            total_marks=Decimal("200.00"),
+            positive_marks_per_question=Decimal("1.00"),
+            negative_marks_per_question=Decimal("0.33"),
+            pass_percentage=Decimal("40.00"),
+            is_published=True,
+            is_free=True,
+            question_count=100,
+        )
+
+        self.assertTrue(item.is_featured)
+        self.assertEqual(len(item.categories), 2)
+        self.assertEqual(item.category.slug, "wbcs")
+        self.assertIsNone(item.categories[1].name_bn)
+
+    def test_category_orm_creation_no_missing_greenlet(self):
+        """Verify that newly created ExamCategory ORM instances can be converted to ExamCategorySimple without touching relationships."""
+        import uuid
+        from app.db.models.category import ExamCategory
+        from app.schemas.exam import ExamCategorySimple
+
+        cat = ExamCategory(
+            id=uuid.uuid4(),
+            slug="test-food-si",
+            name_en="WB Food SI",
+            name_bn="পশ্চিমবঙ্গ ফুড এসআই",
+            description_en="Special Food SI test",
+            is_active=True,
+        )
+
+        simple = ExamCategorySimple(
+            id=cat.id,
+            slug=cat.slug,
+            name_en=cat.name_en,
+            name_bn=cat.name_bn,
+            description_en=cat.description_en,
+            is_active=cat.is_active,
+        )
+        self.assertEqual(simple.name_en, "WB Food SI")
+        self.assertEqual(simple.name_bn, "পশ্চিমবঙ্গ ফুড এসআই")
+        self.assertTrue(simple.is_active)
+
 
 if __name__ == "__main__":
     unittest.main()

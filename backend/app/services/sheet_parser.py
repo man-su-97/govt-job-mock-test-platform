@@ -164,7 +164,25 @@ def parse_excel_or_csv(
     if filename_lower.endswith(".xlsx") or filename_lower.endswith(".xlsm") or filename_lower.endswith(".xltx"):
         try:
             wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
-            sheet = wb.active
+            # Resilient Sheet Selection: Prefer sheets named 'Questions', or containing question/statement keywords
+            target_sheet = None
+            for name in wb.sheetnames:
+                if any(kw in name.lower() for kw in ["question", "প্রশ্ন", "mcq", "drill", "test", "items"]):
+                    target_sheet = wb[name]
+                    break
+            if not target_sheet:
+                # Scan first 5 rows of each sheet for question keywords
+                for name in wb.sheetnames:
+                    s = wb[name]
+                    first_cells = [
+                        str(s.cell(row=r, column=c).value or "").lower()
+                        for r in range(1, min(6, s.max_row + 1))
+                        for c in range(1, min(10, s.max_column + 1))
+                    ]
+                    if any("statement" in cell or "question" in cell or "option" in cell for cell in first_cells):
+                        target_sheet = s
+                        break
+            sheet = target_sheet or wb.active
             for row in sheet.iter_rows(values_only=True):
                 str_row = [_clean_str(cell) for cell in row]
                 if any(str_row):
@@ -274,8 +292,28 @@ def parse_excel_or_csv(
         opt_d_bn = match_col(row, "option_d_bengali", "option_d_bn", "opt_d_bengali", "opt_d_bn")
         gen_d = match_col(row, "option_d", "option d", "opt_d", "opt d", "option 4", "option4", "opt4", "d")
 
-        exp_en = match_col(row, "explanation_english", "explanation_en", "exp_english", "exp_en")
-        exp_bn = match_col(row, "explanation_bengali", "explanation_bn", "exp_bengali", "exp_bn")
+        exp_en = match_col(
+            row,
+            "explanation_english",
+            "explanation_en",
+            "exp_english",
+            "exp_en",
+            "solution_english",
+            "solution_en",
+            "hint_english",
+            "hint_en",
+        )
+        exp_bn = match_col(
+            row,
+            "explanation_bengali",
+            "explanation_bn",
+            "exp_bengali",
+            "exp_bn",
+            "solution_bengali",
+            "solution_bn",
+            "hint_bengali",
+            "hint_bn",
+        )
         gen_exp = match_col(row, "explanation", "exp", "solution", "rationale", "hint")
 
         # Map strictly according to chosen language_mode (No auto-duplication across languages!)

@@ -20,13 +20,16 @@ import {
   Download,
   Phone,
   Coins,
+  Star,
+  Tag,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
-import { getApiBaseUrl } from "@/lib/api-client";
+import { apiClient, getApiBaseUrl } from "@/lib/api-client";
 import { ExamListItem } from "@/types";
 import { AdminMockEditor } from "@/components/admin/AdminMockEditor";
+import { ManageCategoriesModal } from "@/components/admin/ManageCategoriesModal";
 import { QuestionRow, MockTestFormData } from "@/components/admin/types";
 
 interface AdminUser {
@@ -63,6 +66,7 @@ export default function ProtectedAdminPage() {
   const [isLoadingExams, setIsLoadingExams] = useState(false);
   const [updatingExamId, setUpdatingExamId] = useState<string | null>(null);
   const [examFilter, setExamFilter] = useState<"ALL" | "LIVE" | "DRAFT">("ALL");
+  const [isManageCategoriesModalOpen, setIsManageCategoriesModalOpen] = useState(false);
 
   // Registered Users State
   const [userList, setUserList] = useState<AdminUser[]>([]);
@@ -218,6 +222,42 @@ export default function ProtectedAdminPage() {
     }
   };
 
+  // Toggle Front Page Featured Status
+  const handleToggleFeatured = async (exam: ExamListItem) => {
+    const targetFeatured = !exam.is_featured;
+    setUpdatingExamId(exam.id);
+
+    setExamList((prev) =>
+      prev.map((e) => (e.id === exam.id ? { ...e, is_featured: targetFeatured } : e))
+    );
+
+    try {
+      const updated = await apiClient.toggleExamFeatured(exam.id, targetFeatured);
+      setExamList((prev) =>
+        prev.map((e) =>
+          e.id === exam.id ? { ...e, is_featured: updated.is_featured ?? targetFeatured } : e
+        )
+      );
+
+      setStatusMsg({
+        type: "success",
+        text: targetFeatured
+          ? `Mock test "${exam.title_en}" is now featured on the Front Page ⭐`
+          : `Mock test "${exam.title_en}" removed from Front Page highlights.`,
+      });
+    } catch (err: any) {
+      setExamList((prev) =>
+        prev.map((e) => (e.id === exam.id ? { ...e, is_featured: exam.is_featured } : e))
+      );
+      setStatusMsg({
+        type: "error",
+        text: err.message || "Failed to update featured status.",
+      });
+    } finally {
+      setUpdatingExamId(null);
+    }
+  };
+
   // Delete an Exam
   const handleDeleteExam = async (examId: string, title: string) => {
     if (!confirm(`Are you sure you want to delete mock test "${title}"?`)) return;
@@ -293,12 +333,20 @@ export default function ProtectedAdminPage() {
         difficulty: q.difficulty,
       }));
 
+      const categorySlugs =
+        exam.categories && exam.categories.length > 0
+          ? exam.categories.map((c: any) => c.slug)
+          : exam.category?.slug
+          ? [exam.category.slug]
+          : ["wbcs"];
+
       setSelectedExamForEdit({
         formData: {
           id: exam.id,
           title_en: exam.title_en,
           title_bn: exam.title_bn,
-          category_slug: exam.category?.slug || "wbcs",
+          category_slug: categorySlugs[0] || "wbcs",
+          category_slugs: categorySlugs,
           slug: exam.slug,
           duration_minutes: exam.duration_minutes,
           total_marks: exam.total_marks,
@@ -307,6 +355,7 @@ export default function ProtectedAdminPage() {
           pass_percentage: exam.pass_percentage,
           is_published: exam.is_published,
           is_free: exam.is_free,
+          is_featured: exam.is_featured ?? false,
           subject: exam.subject || "Math",
           chapter: exam.chapter || "Compound Interest",
           suitable_for: exam.suitable_for || ["WBPSC Clerkship"],
@@ -507,11 +556,21 @@ export default function ProtectedAdminPage() {
 
                   <button
                     type="button"
+                    onClick={() => setIsManageCategoriesModalOpen(true)}
+                    className="text-xs font-black bg-slate-100 hover:bg-slate-200 text-slate-800 border-2 border-slate-300 shadow-xs px-3.5 py-2 rounded-xl flex items-center space-x-1.5 transition-all cursor-pointer"
+                    title="Manage and organize exam tags (WBCS, Clerkship, Police, etc.)"
+                  >
+                    <Tag className="w-4 h-4 text-slate-600" />
+                    <span>Manage Exam Tags</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => {
                       setSelectedExamForEdit(null);
                       setEditorMode("CREATE");
                     }}
-                    className="text-xs font-black bg-blue-700 hover:bg-blue-800 text-white shadow-xs px-3.5 py-2 rounded-xl flex items-center space-x-1.5 transition-all"
+                    className="text-xs font-black bg-blue-700 hover:bg-blue-800 text-white shadow-xs px-3.5 py-2 rounded-xl flex items-center space-x-1.5 transition-all cursor-pointer"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />
                     <span>Create Test</span>
@@ -559,10 +618,21 @@ export default function ProtectedAdminPage() {
                       >
                         <div className="space-y-2">
                           <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center space-x-2 flex-wrap gap-1">
-                              <span className="text-xs font-black bg-slate-200 text-slate-900 border border-slate-300 px-2.5 py-0.5 rounded-md">
-                                {exam.category?.name_en || "General"}
-                              </span>
+                            <div className="flex items-center space-x-1.5 flex-wrap gap-1">
+                              {exam.categories && exam.categories.length > 0 ? (
+                                exam.categories.map((cat) => (
+                                  <span
+                                    key={cat.id || cat.slug}
+                                    className="text-xs font-black bg-slate-200 text-slate-900 border border-slate-300 px-2 py-0.5 rounded-md"
+                                  >
+                                    {cat.name_en}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-xs font-black bg-slate-200 text-slate-900 border border-slate-300 px-2 py-0.5 rounded-md">
+                                  {exam.category?.name_en || "General"}
+                                </span>
+                              )}
 
                               {exam.subject && (
                                 <span className="text-xs font-black bg-blue-100 text-blue-950 border border-blue-300 px-2.5 py-0.5 rounded-md">
@@ -571,17 +641,42 @@ export default function ProtectedAdminPage() {
                               )}
 
                               {exam.is_published ? (
-                                <span className="bg-emerald-700 text-white font-black text-xs px-3 py-1 rounded-full shadow-xs flex items-center gap-1.5">
-                                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                                <span className="bg-emerald-700 text-white font-black text-xs px-2.5 py-0.5 rounded-full shadow-xs flex items-center gap-1.5">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                                   LIVE
                                 </span>
                               ) : (
-                                <span className="bg-amber-600 text-white font-black text-xs px-3 py-1 rounded-full shadow-xs flex items-center gap-1.5">
-                                  <span className="w-2 h-2 rounded-full bg-white" />
+                                <span className="bg-amber-600 text-white font-black text-xs px-2.5 py-0.5 rounded-full shadow-xs flex items-center gap-1.5">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-white" />
                                   DRAFT
                                 </span>
                               )}
                             </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFeatured(exam)}
+                              disabled={updatingExamId === exam.id}
+                              className={`shrink-0 px-2 py-1 rounded-lg border transition-all flex items-center gap-1 text-[11px] font-black cursor-pointer ${
+                                exam.is_featured
+                                  ? "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100 shadow-2xs"
+                                  : "bg-slate-100 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200"
+                              }`}
+                              title={
+                                exam.is_featured
+                                  ? "Featured on Front Page (Click to unfeature)"
+                                  : "Click to Feature on Front Page"
+                              }
+                            >
+                              <Star
+                                className={`w-3.5 h-3.5 ${
+                                  exam.is_featured
+                                    ? "fill-amber-400 text-amber-500"
+                                    : "text-slate-400"
+                                }`}
+                              />
+                              <span>{exam.is_featured ? "Featured" : "Feature"}</span>
+                            </button>
                           </div>
 
                           <div>
@@ -965,6 +1060,15 @@ export default function ProtectedAdminPage() {
           )}
         </>
       )}
+
+      {/* Dedicated Exam Tags Management Modal */}
+      <ManageCategoriesModal
+        isOpen={isManageCategoriesModalOpen}
+        onClose={() => setIsManageCategoriesModalOpen(false)}
+        onCategoriesChanged={() => {
+          loadExams();
+        }}
+      />
     </div>
   );
 }
