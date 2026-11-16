@@ -2,6 +2,7 @@ import {
   AdvancedStudentAnalytics,
   AttemptResultDetail,
   AttemptSession,
+  BusinessAnalyticsOverviewResponse,
   CategoryHierarchy,
   DashboardSummary,
   ExamListItem,
@@ -583,6 +584,27 @@ class ApiClient {
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || "Failed to claim guest attempt");
+    }
+    return res.json();
+  }
+
+  async getBusinessAnalytics(
+    timeframe: "24h" | "7d" | "30d" | "all" = "7d"
+  ): Promise<BusinessAnalyticsOverviewResponse> {
+    const token =
+      typeof window !== "undefined"
+        ? localStorage.getItem("admin_token") || localStorage.getItem("auth_token") || ""
+        : "";
+    const url = buildApiUrl(`/admin/analytics/business?timeframe=${encodeURIComponent(timeframe)}`);
+    const res = await fetch(url.toString(), {
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to load business analytics");
     }
     return res.json();
   }
