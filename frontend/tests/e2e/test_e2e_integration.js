@@ -1,0 +1,680 @@
+/**
+ * ParikshaGrid End-to-End & Architectural Integration Test Suite
+ *
+ * Verifies all 4 critical test tracks:
+ * 1. Public & Razorpay Compliance: Legal pages, exact pricing tiers, zero stale residue.
+ * 2. Auth, 25-Credit Provisioning & Guest Gate: No guest CTA, 25 credit provisioning, dashboard & profile reflections.
+ * 3. Live & Scheduled Tests: BottomNav, /practice redirect, Live Now, Upcoming Countdown, Past Archive.
+ * 4. Exam Simulator & Admin PDF Ingestion: ExamPreStart mode defaults, AI PDF Ingestion modal & review table.
+ */
+const { describe, it } = require("node:test");
+const assert = require("node:assert");
+const path = require("path");
+const Module = require("module");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+
+// Transpilation setup for TSX/TS
+const { addHook } = require(path.resolve(__dirname, "../../node_modules/pirates"));
+const { transform } = require(path.resolve(__dirname, "../../node_modules/sucrase"));
+
+addHook(
+  (code, filename) => transform(code, { transforms: ["jsx", "typescript", "imports"] }).code,
+  { exts: [".ts", ".tsx"] }
+);
+
+// Map @/ alias to frontend/src/
+const originalResolveFilename = Module._resolveFilename;
+Module._resolveFilename = function (request, parent, isMain) {
+  if (request.startsWith("@/")) {
+    request = path.resolve(__dirname, "../../src", request.slice(2));
+  }
+  return originalResolveFilename.call(this, request, parent, isMain);
+};
+
+// Global mocks
+global.React = React;
+global.window = {
+  location: { search: "", pathname: "/" },
+  localStorage: {
+    _data: {},
+    getItem(k) { return this._data[k] ?? null; },
+    setItem(k, v) { this._data[k] = String(v); },
+    removeItem(k) { delete this._data[k]; },
+    clear() { this._data = {}; }
+  },
+  sessionStorage: {
+    _data: {},
+    getItem(k) { return this._data[k] ?? null; },
+    setItem(k, v) { this._data[k] = String(v); },
+  },
+  addEventListener() {},
+  removeEventListener() {},
+};
+global.localStorage = global.window.localStorage;
+global.sessionStorage = global.window.sessionStorage;
+
+// Navigation mock
+require.cache[require.resolve(path.resolve(__dirname, "../../node_modules/next/navigation.js"))] = {
+  exports: {
+    useRouter: () => ({ push: () => {}, replace: () => {}, back: () => {} }),
+    useParams: () => ({ id: "mock-exam-uuid-1" }),
+    useSearchParams: () => new URLSearchParams(),
+    usePathname: () => "/live-tests",
+  },
+};
+
+// Next Link mock
+require.cache[require.resolve(path.resolve(__dirname, "../../node_modules/next/link.js"))] = {
+  exports: ({ href, children, ...props }) =>
+    React.createElement("a", { href, ...props }, children),
+};
+
+// Import Views & Components
+const { siteConfig } = require(path.resolve(__dirname, "../../src/config/site.ts"));
+const PricingPage = require(path.resolve(__dirname, "../../src/app/pricing/page.tsx")).default;
+const TermsPage = require(path.resolve(__dirname, "../../src/app/terms/page.tsx")).default;
+const PrivacyPage = require(path.resolve(__dirname, "../../src/app/privacy-policy/page.tsx")).default;
+const RefundPage = require(path.resolve(__dirname, "../../src/app/refund-policy/page.tsx")).default;
+const ContactPage = require(path.resolve(__dirname, "../../src/app/contact/page.tsx")).default;
+const Footer = require(path.resolve(__dirname, "../../src/components/layout/Footer.tsx")).Footer;
+const { ExamPreStart } = require(path.resolve(__dirname, "../../src/components/exam/ExamPreStart.tsx"));
+const { BottomNav } = require(path.resolve(__dirname, "../../src/components/layout/BottomNav.tsx"));
+const { LiveTestsView } = require(path.resolve(__dirname, "../../src/features/exams/LiveTestsView.tsx"));
+const { AdminPdfExtractorModal } = require(path.resolve(__dirname, "../../src/components/admin/AdminPdfExtractorModal.tsx"));
+const { AdminAiSettingsModal } = require(path.resolve(__dirname, "../../src/components/admin/AdminAiSettingsModal.tsx"));
+const { AdminMockEditor, formatToKolkataDatetimeLocal, parseKolkataInputToISO } = require(path.resolve(__dirname, "../../src/components/admin/AdminMockEditor.tsx"));
+const { QuestionPreviewTable } = require(path.resolve(__dirname, "../../src/components/admin/QuestionPreviewTable.tsx"));
+const { TargetExaminationsSection } = require(path.resolve(__dirname, "../../src/components/dashboard/TargetExaminationsSection.tsx"));
+const { MockTestCard } = require(path.resolve(__dirname, "../../src/components/exam/ExamCard.tsx"));
+
+describe("ParikshaGrid E2E Suite", () => {
+  // ── Track 1: Public & Razorpay Compliance ────────────────────────────────────
+  describe("1. Public & Razorpay Compliance", () => {
+    it("1.1 Pricing page renders exact updated tiers: ₹0 / 25 Free Tests, ₹50 / mo, ₹400 / yr", () => {
+      const html = renderToStaticMarkup(React.createElement(PricingPage));
+
+      assert.ok(html.includes("Free Starter"), "Free Starter tier missing");
+      assert.ok(html.includes("₹0"), "₹0 price missing");
+      assert.ok(html.includes("25"), "25 free tests missing");
+
+      assert.ok(html.includes("Monthly Pro"), "Monthly Pro tier missing");
+      assert.ok(html.includes("₹50"), "₹50 price missing");
+
+      assert.ok(html.includes("Annual Pass"), "Annual Pass tier missing");
+      assert.ok(html.includes("₹400"), "₹400 price missing");
+    });
+
+    it("1.2 Pricing page has zero stale ₹199, ₹499, or 20 free tests residue", () => {
+      const html = renderToStaticMarkup(React.createElement(PricingPage));
+      assert.strictEqual(html.includes("₹199"), false, "Stale ₹199 price detected");
+      assert.strictEqual(html.includes("₹499"), false, "Stale ₹499 price detected");
+      assert.strictEqual(/20\s+free\s+mock/i.test(html), false, "Stale 20 free tests copy detected");
+      assert.strictEqual(/২০টি\s+ফ্রি/.test(html), false, "Stale Bengali 20 free tests copy detected");
+    });
+
+    it("1.3 Legal pages render support email and clear business identity", () => {
+      const termsHtml = renderToStaticMarkup(React.createElement(TermsPage));
+      const privacyHtml = renderToStaticMarkup(React.createElement(PrivacyPage));
+      const refundHtml = renderToStaticMarkup(React.createElement(RefundPage));
+      const contactHtml = renderToStaticMarkup(React.createElement(ContactPage));
+
+      for (const [name, html] of [
+        ["Terms", termsHtml],
+        ["Privacy", privacyHtml],
+        ["Refund", refundHtml],
+        ["Contact", contactHtml],
+      ]) {
+        assert.ok(html.includes("ParikshaGrid"), `${name} page missing ParikshaGrid branding`);
+        assert.ok(html.includes("support@parikshagrid.in"), `${name} page missing support email`);
+      }
+    });
+
+    it("1.4 Global Footer renders ParikshaGrid bilingual branding, email, and 4 legal links", () => {
+      const html = renderToStaticMarkup(React.createElement(Footer));
+
+      assert.ok(html.includes("ParikshaGrid"), "Footer missing ParikshaGrid branding");
+      assert.ok(html.includes("পরীক্ষাগ্রিড"), "Footer missing Bengali branding");
+      assert.ok(html.includes("support@parikshagrid.in"), "Footer missing support email");
+      assert.ok(html.includes('href="/terms"'), "Footer missing Terms link");
+      assert.ok(html.includes('href="/privacy-policy"'), "Footer missing Privacy link");
+      assert.ok(html.includes('href="/refund-policy"'), "Footer missing Refund link");
+      assert.ok(html.includes('href="/contact"'), "Footer missing Contact link");
+    });
+  });
+
+  // ── Track 2: Auth, 25-Credit Provisioning & Guest Gate ─────────────────────────
+  describe("2. Auth, 25-Credit Provisioning & Guest Gate", () => {
+    it("2.1 Unauthenticated visitor at ExamPreStart sees 25 free tests CTA and NO guest attempt button", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(ExamPreStart, {
+          examMeta: {
+            id: "full-mock-1",
+            title_en: "WBPSC Clerkship Mock 1",
+            exam_type: "FULL_MOCK",
+            duration_minutes: 90,
+            question_count: 100,
+            is_free: false,
+          },
+          selectedMode: "EXAM",
+          onSelectMode: () => {},
+          onStartSession: () => {},
+          isLaunching: false,
+          isAuth: false, // Unauthenticated
+          examId: "full-mock-1",
+        })
+      );
+
+      assert.ok(html.includes("Free Student Account Required"), "Auth required notice missing");
+      assert.ok(html.includes("25 Free Mock Tests"), "25 free mock tests promise missing");
+      assert.ok(html.includes("Sign Up Free"), "Sign Up Free CTA button missing");
+
+      // Verify guest attempt button is completely absent
+      assert.strictEqual(html.includes("Attempt as Guest"), false, "Stale Attempt as Guest button found");
+      assert.strictEqual(html.includes("গেস্ট হিসেবে"), false, "Stale guest text found");
+    });
+  });
+
+  // ── Track 3: Live & Scheduled Tests ───────────────────────────────────────────
+  describe("3. Live & Scheduled Tests Flow", () => {
+    it("3.1 BottomNav displays Home, Mocks, Live Tests (with radio icon & live dot), and Profile", () => {
+      const html = renderToStaticMarkup(React.createElement(BottomNav));
+
+      assert.ok(html.includes('href="/dashboard"'), "BottomNav missing Home link (/dashboard)");
+      assert.ok(html.includes('href="/exams"'), "BottomNav missing Mocks link");
+      assert.ok(html.includes('href="/live-tests"'), "BottomNav missing Live Tests link");
+      assert.ok(html.includes('href="/profile"'), "BottomNav missing Profile link");
+      assert.ok(html.includes("Live Tests"), "Live Tests label missing");
+      assert.ok(html.includes("animate-pulse"), "Pulsing live dot indicator missing");
+    });
+
+    it("3.2 LiveTestsView renders Live Now, Upcoming countdown, and Past Archive sections", () => {
+      const now = new Date();
+      const activeStart = new Date(now.getTime() - 30 * 60 * 1000).toISOString();
+      const activeEnd = new Date(now.getTime() + 90 * 60 * 1000).toISOString();
+
+      const upcomingStart = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+      const upcomingEnd = new Date(now.getTime() + 26 * 60 * 60 * 1000).toISOString();
+
+      const pastStart = new Date(now.getTime() - 48 * 60 * 60 * 1000).toISOString();
+      const pastEnd = new Date(now.getTime() - 46 * 60 * 60 * 1000).toISOString();
+
+      const mockLiveExams = [
+        {
+          id: "exam-live-now",
+          title_en: "Sunday All-Bengal Live Mock #4",
+          title_bn: "রবিবাসরীয় অল-বেঙ্গল লাইভ মক ৪",
+          slug: "sunday-live-mock-4",
+          duration_minutes: 90,
+          total_marks: 100,
+          question_count: 100,
+          is_published: true,
+          is_free: false,
+          is_scheduled_event: true,
+          scheduled_start_at: activeStart,
+          scheduled_end_at: activeEnd,
+          syllabus_notes: "English, GK, Arithmetic.",
+        },
+        {
+          id: "exam-upcoming",
+          title_en: "Upcoming WB Police SI Live Marathon",
+          title_bn: "আসন্ন ডাব্লিউবি পুলিশ এসআই লাইভ ম্যারাথন",
+          slug: "upcoming-police-si",
+          duration_minutes: 90,
+          total_marks: 100,
+          question_count: 100,
+          is_published: true,
+          is_free: false,
+          is_scheduled_event: true,
+          scheduled_start_at: upcomingStart,
+          scheduled_end_at: upcomingEnd,
+          syllabus_notes: "Arithmetic & Reasoning Special.",
+        },
+        {
+          id: "exam-past",
+          title_en: "Past WBPSC Clerkship Mega Live Test #3",
+          title_bn: "অতীত ক্লার্কশিপ মেগা লাইভ ৩",
+          slug: "past-clerkship-live",
+          duration_minutes: 90,
+          total_marks: 100,
+          question_count: 100,
+          is_published: true,
+          is_free: false,
+          is_scheduled_event: true,
+          scheduled_start_at: pastStart,
+          scheduled_end_at: pastEnd,
+          syllabus_notes: null,
+        },
+      ];
+
+      const html = renderToStaticMarkup(
+        React.createElement(LiveTestsView, {
+          initialExams: mockLiveExams,
+        })
+      );
+
+      assert.ok(html.includes("Live Now"), "Live Now section missing");
+      assert.ok(html.includes("Sunday All-Bengal Live Mock #4"), "Live now test title missing");
+      assert.ok(html.includes("Free Entry (0 Credits)"), "Free Entry badge missing");
+
+      // Verify Monthly Schedule Calendar Widget
+      assert.ok(html.includes("IST (Asia/Kolkata)"), "Calendar IST timezone indicator missing");
+      assert.ok(html.includes("Interactive Examination Schedule"), "Calendar subtitle missing");
+      assert.ok(html.includes("Upcoming Live"), "Calendar legend for Upcoming Live missing");
+
+      assert.ok(html.includes("Upcoming Scheduled Live Mocks"), "Upcoming Live Tests section missing");
+      assert.ok(html.includes("Upcoming WB Police SI Live Marathon"), "Upcoming test title missing");
+      assert.ok(html.includes("Test Arena Unlocks In"), "Countdown arena unlock indicator missing");
+      assert.ok(html.includes("Arithmetic &amp; Reasoning Special"), "Syllabus notes missing");
+
+      assert.ok(html.includes("Past Live Mock Leaderboards"), "Past Live Events archive section missing");
+      assert.ok(html.includes("Past WBPSC Clerkship Mega Live Test #3"), "Past live event title missing");
+    });
+
+    it("3.3 LiveTestsView calendar renders status indicators and cell badges (LIVE, 1 Test)", () => {
+      const now = new Date();
+      const activeStart = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
+      const activeEnd = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+      const upcomingStart = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000).toISOString();
+
+      const html = renderToStaticMarkup(
+        React.createElement(LiveTestsView, {
+          initialExams: [
+            {
+              id: "active-1",
+              title_en: "Sunday Mega Mock",
+              is_scheduled_event: true,
+              scheduled_start_at: activeStart,
+              scheduled_end_at: activeEnd,
+              question_count: 100,
+              duration_minutes: 90,
+            },
+            {
+              id: "upcoming-1",
+              title_en: "Midweek Live Marathon",
+              is_scheduled_event: true,
+              scheduled_start_at: upcomingStart,
+              question_count: 50,
+              duration_minutes: 60,
+            },
+          ],
+        })
+      );
+
+      assert.ok(html.includes("LIVE"), "Cell badge for live test missing");
+      assert.ok(html.includes("1 Test"), "Cell badge for upcoming test count missing");
+    });
+
+    it("3.4 LiveTestsView renders clean empty state copy when no live/upcoming tests are scheduled", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(LiveTestsView, {
+          initialExams: [],
+        })
+      );
+
+      assert.ok(html.includes("No Live Test Scheduled Right Now"), "Empty state heading missing");
+      assert.ok(
+        html.includes("All-Bengal weekend live mock windows and weekly syllabus targets appear here as soon as they are announced."),
+        "Empty state body copy missing"
+      );
+      assert.ok(html.includes("Explore Full-Length Mocks"), "Explore Full-Length Mocks CTA missing");
+      assert.ok(html.includes('href="/exams"'), "Explore mocks link missing");
+    });
+  });
+
+  // ── Track 4: Exam Simulator & Admin PDF Ingestion ──────────────────────────────
+  describe("4. Exam Simulator & Admin PDF Ingestion", () => {
+    it("4.1 ExamPreStart defaults directly to Exam Mode with primary CTA and secondary Practice link", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(ExamPreStart, {
+          examMeta: {
+            id: "full-mock-1",
+            title_en: "WBCS Prelims Full Mock 2025",
+            exam_type: "FULL_MOCK",
+            duration_minutes: 90,
+            question_count: 100,
+            is_free: false,
+          },
+          selectedMode: "EXAM",
+          onSelectMode: () => {},
+          onStartSession: () => {},
+          isLaunching: false,
+          isAuth: true,
+          examId: "full-mock-1",
+        })
+      );
+
+      assert.ok(html.includes("Start Official Mock Test"), "Primary CTA should read Start Official Mock Test");
+      assert.ok(html.includes("Switch to Practice Mode (অনুশীলন)"), "Secondary switch to practice link missing");
+    });
+
+    it("4.2 QuestionPreviewTable renders amber Review badge for flagged questions and supports Needs Review filter", () => {
+      const questions = [
+        {
+          statement_en: "Who founded the Asiatic Society in 1784?",
+          statement_bn: "1784 সালে কে এশিয়াটিক সোসাইটি প্রতিষ্ঠা করেন?",
+          option_a_en: "Sir William Jones",
+          option_a_bn: "স্যার উইলিয়াম জোন্স",
+          option_b_en: "Warren Hastings",
+          option_b_bn: "ওয়ারেন হেস্টিংস",
+          option_c_en: "Lord Cornwallis",
+          option_c_bn: "লর্ড কর্নওয়ালিস",
+          option_d_en: "Max Muller",
+          option_d_bn: "ম্যাক্স মুলার",
+          correct_option: "A",
+          explanation_en: "Founded in Calcutta in 1784.",
+          explanation_bn: "1784 সালে কলকাতায় প্রতিষ্ঠিত হয়।",
+          difficulty: "EASY",
+          needs_review: false,
+        },
+        {
+          statement_en: "Disputed question with missing key",
+          statement_bn: "অনুপস্থিত উত্তর সহ বিতর্কিত প্রশ্ন",
+          option_a_en: "Option 1",
+          option_a_bn: "বিকল্প 1",
+          option_b_en: "Option 2",
+          option_b_bn: "বিকল্প 2",
+          option_c_en: "Option 3",
+          option_c_bn: "বিকল্প 3",
+          option_d_en: "Option 4",
+          option_d_bn: "বিকল্প 4",
+          correct_option: "A",
+          explanation_en: null,
+          explanation_bn: null,
+          difficulty: "HARD",
+          needs_review: true, // Flagged for review
+        },
+      ];
+
+      const html = renderToStaticMarkup(
+        React.createElement(QuestionPreviewTable, {
+          questions,
+          onEdit: () => {},
+          onDelete: () => {},
+        })
+      );
+
+      assert.ok(html.includes("Needs Review (1)"), "Needs review filter option missing");
+      assert.ok(html.includes("Review"), "Review warning badge on flagged row missing");
+    });
+
+    it("4.3 AdminPdfExtractorModal renders file upload dropzone and destination mock selector", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(AdminPdfExtractorModal, {
+          isOpen: true,
+          onClose: () => {},
+          examList: [
+            {
+              id: "exam-1",
+              title_en: "WBPSC Clerkship 2024 Prelims",
+              question_count: 50,
+              is_published: true,
+            },
+          ],
+          onSuccess: () => {},
+        })
+      );
+
+      assert.ok(html.includes("AI PDF Question Ingestion (GPT-4o-mini)"), "Modal title missing");
+      assert.ok(html.includes("Create New Mock Test from this PDF"), "Create new mock test option missing");
+      assert.ok(html.includes("Upload Question Paper PDF"), "PDF upload label missing");
+      assert.ok(html.includes("Extract Questions with GPT-4o-mini"), "Extract button missing");
+    });
+
+    it("4.4 AdminAiSettingsModal renders AI Provider, Model Engine, and Connection Test UI", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(AdminAiSettingsModal, {
+          isOpen: true,
+          onClose: () => {},
+        })
+      );
+
+      assert.ok(html.includes("AI Provider &amp; Model Engine Settings"), "AI Settings Modal title missing");
+      assert.ok(html.includes("OpenAI"), "OpenAI provider option missing");
+      assert.ok(html.includes("Google Gemini"), "Google Gemini provider option missing");
+      assert.ok(html.includes("OpenRouter"), "OpenRouter provider option missing");
+      assert.ok(html.includes("Test AI Connection"), "Test AI Connection button missing");
+      assert.ok(html.includes("Save AI Settings"), "Save AI Settings button missing");
+    });
+
+    it("4.5 AdminMockEditor IST date-time round-trip helpers convert reliably between IST local and ISO UTC", () => {
+      // 10:00 AM IST on Nov 29, 2026 -> 04:30:00.000Z UTC
+      const isoUtc = parseKolkataInputToISO("2026-11-29T10:00");
+      assert.strictEqual(isoUtc, "2026-11-29T04:30:00.000Z", "IST to UTC ISO failed");
+
+      // Round-trip back to IST input string:
+      const localIST = formatToKolkataDatetimeLocal("2026-11-29T04:30:00.000Z");
+      assert.strictEqual(localIST, "2026-11-29T10:00", "UTC ISO to IST local failed");
+    });
+
+    it("4.6 AdminMockEditor renders placeholder for chapter instead of hardcoded Compound Interest", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(AdminMockEditor, {
+          onCancel: () => {},
+          onSaveSuccess: () => {},
+        })
+      );
+
+      assert.ok(
+        html.includes('placeholder="e.g. Compound Interest or Full Syllabus"'),
+        "Chapter input should have placeholder e.g. Compound Interest or Full Syllabus"
+      );
+      assert.ok(
+        html.includes("Publish Mock Test Live"),
+        "Publish Mock Test Live button missing"
+      );
+      assert.ok(
+        html.includes("md:justify-end"),
+        "Sticky action buttons should be right-aligned on desktop"
+      );
+    });
+  });
+
+  // ── Track 5: Admin Aspirants & Auth Telemetry ──────────────────────────────
+  describe("5. Admin Aspirants & Auth Telemetry", () => {
+    it("5.1 Admin Console page source contains Telemetry KPI Strip and Auth Events panel", () => {
+      const fs = require("fs");
+      const adminSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/app/(admin)/admin/page.tsx"),
+        "utf-8"
+      );
+
+      assert.ok(
+        adminSource.includes("Recent Auth &amp; Login Attempts (Real-Time Telemetry)") ||
+        adminSource.includes("Recent Auth & Login Attempts (Real-Time Telemetry)"),
+        "Recent Auth & Login Attempts panel missing in admin page"
+      );
+      assert.ok(
+        adminSource.includes("Total Aspirants") && adminSource.includes("Failed Logins (24h)"),
+        "KPI metrics missing in admin page"
+      );
+      assert.ok(
+        adminSource.includes("Last Login (IST)") && adminSource.includes("Tests Taken"),
+        "Aspirants table columns missing in admin page"
+      );
+      assert.ok(
+        adminSource.includes("isAuthEventsExpanded"),
+        "Collapsible telemetry panel state missing in admin page"
+      );
+      assert.ok(
+        adminSource.includes("/admin/analytics/summary"),
+        "Admin analytics summary API integration missing"
+      );
+    });
+
+    it("5.2 Admin Console Aspirants table includes Account Status toggle and View Activity inspector action", () => {
+      const fs = require("fs");
+      const adminSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/app/(admin)/admin/page.tsx"),
+        "utf-8"
+      );
+
+      assert.ok(
+        adminSource.includes("Account Status"),
+        "Account Status column missing in Aspirants table"
+      );
+      assert.ok(
+        adminSource.includes("handleToggleUserActive"),
+        "handleToggleUserActive handler missing"
+      );
+      assert.ok(
+        adminSource.includes("handleOpenUserInspector"),
+        "handleOpenUserInspector handler missing"
+      );
+      assert.ok(
+        adminSource.includes("View Activity"),
+        "View Activity button missing in Aspirants table"
+      );
+    });
+
+    it("5.3 Telemetry panel includes real-time filter pills for login success, failures, and signups", () => {
+      const fs = require("fs");
+      const adminSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/app/(admin)/admin/page.tsx"),
+        "utf-8"
+      );
+
+      assert.ok(
+        adminSource.includes("authEventFilter"),
+        "authEventFilter state missing"
+      );
+      assert.ok(
+        adminSource.includes("LOGIN_SUCCESS") && adminSource.includes("LOGIN_FAILED") && adminSource.includes("SIGNUP_SUCCESS"),
+        "Filter event types missing in telemetry panel"
+      );
+    });
+
+    it("5.4 Aspirant Activity Inspector Drawer/Modal renders student KPIs, recent attempts, and telemetry", () => {
+      const fs = require("fs");
+      const adminSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/app/(admin)/admin/page.tsx"),
+        "utf-8"
+      );
+
+      assert.ok(
+        adminSource.includes("inspectingUser"),
+        "inspectingUser modal state missing"
+      );
+      assert.ok(
+        adminSource.includes("Recent Exam Attempts"),
+        "Recent Exam Attempts section missing in inspector modal"
+      );
+      assert.ok(
+        adminSource.includes("Recent Auth Events for Aspirant"),
+        "Recent Auth Events section missing in inspector modal"
+      );
+      assert.ok(
+        adminSource.includes("Close Inspector"),
+        "Close Inspector button missing in modal"
+      );
+    });
+  });
+
+  // ── Track 6: Senior UI/UX Refinements (Home, Catalog, Live Tests & Auth) ───
+  describe("6. Senior UI/UX Refinements", () => {
+    it("6.1 TargetExaminationsSection uses justify-start overflow-x-auto px-4 without justify-center and starts with WBPSC Clerkship", () => {
+      const html = renderToStaticMarkup(React.createElement(TargetExaminationsSection));
+      assert.ok(html.includes("justify-start"), "Missing justify-start");
+      assert.ok(html.includes("overflow-x-auto"), "Missing overflow-x-auto");
+      assert.ok(html.includes("px-4"), "Missing px-4");
+      assert.ok(html.includes("justify-start overflow-x-auto px-4"), "Pill strip container should have justify-start overflow-x-auto px-4");
+      assert.ok(html.includes("WBPSC Clerkship"), "Missing WBPSC Clerkship pill");
+      assert.ok(html.includes("bg-slate-50"), "Missing clean light-slate pill bar styling");
+    });
+
+    it("6.2 MockTestCard renders as high-contrast white card with dark slate title, standardized badges, and solid Indigo CTA", () => {
+      const mockExam = {
+        id: "exam-test-1",
+        title_en: "WBPSC Clerkship 2024 Full Mock Test",
+        title_bn: "ডব্লিউবিপিএসসি ক্লার্কশিপ ২০২৪ সম্পূর্ণ মক টেস্ট",
+        exam_type: "FULL_MOCK",
+        subject: "General Studies",
+        chapter: "Indian History",
+        question_count: 100,
+        duration_minutes: 90,
+        total_marks: 100,
+        negative_marks_per_question: 0.25,
+        is_free: true,
+        suitable_for: ["WBPSC Clerkship"],
+        categories: [{ id: "cat-1", slug: "clerkship", name_en: "WBPSC Clerkship" }],
+      };
+
+      const html = renderToStaticMarkup(React.createElement(MockTestCard, { exam: mockExam }));
+      assert.ok(html.includes("bg-white"), "Card should have white background");
+      assert.ok(html.includes("border-slate-200"), "Card should have slate-200 border");
+      assert.ok(html.includes("text-slate-900"), "Title should use high-contrast text-slate-900");
+      assert.ok(html.includes("FREE"), "Free status badge missing");
+      assert.ok(html.includes("Full Mock"), "Level badge missing");
+      assert.ok(html.includes("Questions"), "Questions stat missing");
+      assert.ok(html.includes("Mins"), "Minutes stat missing");
+      assert.ok(html.includes("Marks"), "Marks stat missing");
+      assert.ok(html.includes("-0.25 Neg"), "Negative marking stat missing");
+      assert.ok(html.includes("Target:"), "Target exam suitability missing");
+      assert.ok(html.includes("bg-[#4F46E5]"), "CTA button should use solid Indigo #4F46E5");
+      assert.ok(html.includes("Attempt Mock Test (পরীক্ষা)"), "CTA button copy missing");
+    });
+
+    it("6.3 LiveTestsView renders Scheduled Live Windows • IST hero label", () => {
+      const fs = require("fs");
+      const liveTestsSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/features/exams/LiveTestsView.tsx"),
+        "utf-8"
+      );
+      assert.ok(
+        liveTestsSource.includes("Scheduled Live Windows • IST"),
+        "LiveTestsView should contain Scheduled Live Windows • IST"
+      );
+      assert.ok(
+        !liveTestsSource.includes("Every Sunday 10 AM – 8 PM IST"),
+        "LiveTestsView should not contain old Every Sunday label"
+      );
+    });
+
+    it("6.4 AuthLayout dynamic back link and Signup page has 25 Free Mock Tests", () => {
+      const fs = require("fs");
+      const authLayoutSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/app/(auth)/layout.tsx"),
+        "utf-8"
+      );
+      assert.ok(
+        authLayoutSource.includes("← Back to Home") && authLayoutSource.includes("← হোমে ফিরে যান"),
+        "AuthLayout should switch dynamically between ← Back to Home and ← হোমে ফিরে যান"
+      );
+
+      const signupSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/app/(auth)/signup/page.tsx"),
+        "utf-8"
+      );
+      assert.ok(
+        signupSource.includes("25 Free Mock Tests"),
+        "Signup page should display 25 Free Mock Tests"
+      );
+      assert.ok(
+        signupSource.includes("Claim 25 Free Mock Tests & Sign Up") ||
+        signupSource.includes("Claim 25 Free Mock Tests &amp; Sign Up"),
+        "Signup page submit button should display Claim 25 Free Mock Tests & Sign Up"
+      );
+    });
+
+    it("6.5 Footer and StudentLayout enforce pb-28 clearance for fixed BottomNav", () => {
+      const fs = require("fs");
+      const footerSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/components/Footer.tsx"),
+        "utf-8"
+      );
+      assert.ok(
+        footerSource.includes("pb-28"),
+        "Footer should enforce pb-28 clearance on student routes"
+      );
+
+      const layoutSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/app/(student)/layout.tsx"),
+        "utf-8"
+      );
+      assert.ok(
+        layoutSource.includes("pb-28"),
+        "StudentLayout should enforce pb-28 clearance"
+      );
+    });
+  });
+});

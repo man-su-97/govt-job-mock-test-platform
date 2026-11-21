@@ -44,7 +44,7 @@ class TestAuthAndCreditsHardening(unittest.TestCase):
         user_record = {
             "email": "aspirant@wbcs.gov.in",
             "hashed_password": legacy_sha256_hash(raw_pw),
-            "mock_credits": 20,
+            "mock_credits": 25,
         }
 
         # Step 1: User logs in with legacy hash
@@ -87,11 +87,11 @@ class TestAuthAndCreditsHardening(unittest.TestCase):
     def test_pessimistic_locking_credit_deduction_simulation(self):
         """
         Simulate concurrent attempt requests:
-        1. When user has 20 credits, starting an exam deducts 1 credit to 19.
+        1. When user has 25 credits, starting an exam deducts 1 credit to 24.
         2. Resuming an active exam does NOT deduct credits.
         3. Starting an exam when credits <= 0 is strictly blocked.
         """
-        user_state = {"mock_credits": 20}
+        user_state = {"mock_credits": 25}
 
         def simulate_start_or_resume(is_resuming: bool):
             if is_resuming:
@@ -105,12 +105,12 @@ class TestAuthAndCreditsHardening(unittest.TestCase):
         # First start: deducts 1
         status_1 = simulate_start_or_resume(is_resuming=False)
         self.assertEqual(status_1, "STARTED")
-        self.assertEqual(user_state["mock_credits"], 19)
+        self.assertEqual(user_state["mock_credits"], 24)
 
         # Resume: 0 deducted
         status_2 = simulate_start_or_resume(is_resuming=True)
         self.assertEqual(status_2, "RESUMED")
-        self.assertEqual(user_state["mock_credits"], 19)
+        self.assertEqual(user_state["mock_credits"], 24)
 
         # Deplete credits to 0
         user_state["mock_credits"] = 0
@@ -215,7 +215,7 @@ class TestAuthAndCreditsHardening(unittest.TestCase):
         """
         Verify the metered guest wall rule:
         - 0 attempts: Allowed to take 1 test as a guest.
-        - 1 attempt: Blocked from taking a 2nd test; prompts to signup with 20 credits.
+        - 1 attempt: Blocked from taking a 2nd test; prompts to signup with 25 credits.
         """
         mock_local_storage = {}
 
