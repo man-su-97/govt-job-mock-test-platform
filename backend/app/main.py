@@ -64,7 +64,46 @@ async def lifespan(app: FastAPI):
             )
             await conn.execute(
                 text(
-                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS mock_credits INTEGER DEFAULT 20;"
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS mock_credits INTEGER DEFAULT 25;"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;"
+                )
+            )
+            await conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS auth_events (
+                        id UUID PRIMARY KEY,
+                        event_type VARCHAR(32) NOT NULL,
+                        email VARCHAR(255) NOT NULL,
+                        ip_address VARCHAR(45),
+                        failure_reason VARCHAR(255),
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );
+                    """
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_auth_events_created_at ON auth_events (created_at DESC);"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_auth_events_event_type ON auth_events (event_type);"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_auth_events_email ON auth_events (email);"
                 )
             )
             # Exams taxonomy columns
@@ -98,6 +137,27 @@ async def lifespan(app: FastAPI):
                     "ALTER TABLE exams ADD COLUMN IF NOT EXISTS ai_processed_questions INTEGER DEFAULT 0;"
                 )
             )
+            # Live & Scheduled Event Columns
+            await conn.execute(
+                text(
+                    "ALTER TABLE exams ADD COLUMN IF NOT EXISTS is_scheduled_event BOOLEAN DEFAULT FALSE;"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE exams ADD COLUMN IF NOT EXISTS scheduled_start_at TIMESTAMPTZ;"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE exams ADD COLUMN IF NOT EXISTS scheduled_end_at TIMESTAMPTZ;"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE exams ADD COLUMN IF NOT EXISTS syllabus_notes TEXT;"
+                )
+            )
             # Questions taxonomy columns
             await conn.execute(
                 text(
@@ -128,6 +188,11 @@ async def lifespan(app: FastAPI):
             await conn.execute(
                 text(
                     "ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS scoring_snapshot JSON;"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS attempt_mode VARCHAR(32) DEFAULT 'EXAM';"
                 )
             )
             # Concurrency & Performance Indexes for 5,000 Concurrent Submissions
@@ -171,7 +236,22 @@ async def lifespan(app: FastAPI):
             await conn.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_exam_processing_queue_created_at ON exam_processing_queue(created_at);")
             )
-            # Relax NOT NULL constraints for automatic bilingual gap-filling
+            # AI System Settings Table
+            await conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS ai_settings (
+                        id VARCHAR(64) PRIMARY KEY DEFAULT 'default',
+                        provider VARCHAR(32) NOT NULL DEFAULT 'openai',
+                        model_name VARCHAR(128) NOT NULL DEFAULT 'gpt-4o-mini',
+                        api_key TEXT,
+                        custom_base_url VARCHAR(512),
+                        created_at TIMESTAMPTZ DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ DEFAULT NOW()
+                    );
+                    """
+                )
+            )
             with suppress(Exception):
                 await conn.execute(
                     text("ALTER TABLE question_revisions ALTER COLUMN statement_en DROP NOT NULL;")
@@ -285,6 +365,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 @app.get("/health", tags=["Health"])
+@app.get("/api/v1/health", tags=["Health"])
 async def health_check():
     return {
         "status": "healthy",

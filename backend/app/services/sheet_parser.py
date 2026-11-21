@@ -150,6 +150,9 @@ def _normalize_cell_val(val: Any) -> Optional[str]:
     return s
 
 
+_clean_str_or_none = _normalize_cell_val
+
+
 def parse_excel_or_csv(
     file_bytes: bytes, filename: str, language_mode: str = "BILINGUAL"
 ) -> List[Dict[str, Any]]:

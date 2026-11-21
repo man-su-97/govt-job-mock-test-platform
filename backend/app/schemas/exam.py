@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import List, Optional
 from pydantic import BaseModel
@@ -39,6 +40,10 @@ class ExamListItem(BaseModel):
     is_published: bool = True
     is_free: bool
     question_count: int = 0
+    is_scheduled_event: bool = False
+    scheduled_start_at: Optional[datetime] = None
+    scheduled_end_at: Optional[datetime] = None
+    syllabus_notes: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -71,4 +76,8 @@ class ExamCreate(BaseModel):
     pass_percentage: Decimal = Decimal("40.00")
     is_published: bool = True
     is_free: bool = True
+    is_scheduled_event: bool = False
+    scheduled_start_at: Optional[datetime] = None
+    scheduled_end_at: Optional[datetime] = None
+    syllabus_notes: Optional[str] = None
     question_ids: List[uuid.UUID] = []

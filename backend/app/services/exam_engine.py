@@ -1,9 +1,11 @@
+import inspect
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import List, Optional, Tuple, Union
 from fastapi import HTTPException, status
 from sqlalchemy import select, and_, or_, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -18,6 +20,7 @@ from app.db.models.exam import Exam, ExamQuestion
 from app.db.models.attempt import ExamAttempt, AttemptAnswer, AttemptResult
 from app.db.models.question import Question, QuestionRevision, QuestionOption
 from app.db.models.user import User
+from app.services.wallet_service import WalletService
 from app.schemas.attempt import (
     AnswerAutosaveRequest,
     AnswerAutosaveResponse,
@@ -42,8 +45,48 @@ class ExamEngineService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    @staticmethod
+    def _extract_constraint_name(exc: IntegrityError) -> Optional[str]:
+        """
+        Extracts the exact constraint name from a SQLAlchemy IntegrityError across
+        asyncpg, psycopg2, psycopg3, or exact string match fallback.
+        Returns the constraint name if found, else None.
+        """
+        orig = getattr(exc, "orig", None)
+        if orig is not None:
+            # asyncpg directly exposes .constraint_name on PostgresError
+            constraint = getattr(orig, "constraint_name", None)
+            if constraint:
+                return str(constraint)
+
+            # asyncpg wrapped in __cause__
+            cause = getattr(orig, "__cause__", None)
+            if cause is not None:
+                constraint = getattr(cause, "constraint_name", None)
+                if constraint:
+                    return str(constraint)
+
+            # psycopg2 / psycopg3 diagnostic record
+            diag = getattr(orig, "diag", None)
+            if diag is not None:
+                constraint = getattr(diag, "constraint_name", None)
+                if constraint:
+                    return str(constraint)
+
+        # Fallback: check if the exact constraint name is explicitly cited in the exception representation
+        # (e.g. asyncpg or mock error strings: 'unique constraint "uq_exam_attempts_user_exam_in_progress"')
+        TARGET_CONSTRAINT = "uq_exam_attempts_user_exam_in_progress"
+        err_msg = str(exc)
+        if TARGET_CONSTRAINT in err_msg:
+            return TARGET_CONSTRAINT
+
+        return None
+
     async def start_or_resume_attempt(
-        self, exam_id: Union[uuid.UUID, str], user_id: uuid.UUID
+        self,
+        exam_id: Union[uuid.UUID, str],
+        user_id: uuid.UUID,
+        mode: Optional[str] = "EXAM",
     ) -> AttemptStartResponse:
         """
         Idempotently starts a new examination attempt or resumes an existing in-progress attempt.
@@ -75,6 +118,22 @@ class ExamEngineService:
         if not exam:
             raise NotFoundException("Examination not found or not published")
 
+        now = utc_now()
+
+        # Check if scheduled live event is time-locked
+        if getattr(exam, "is_scheduled_event", False) and exam.scheduled_start_at:
+            sched_start = exam.scheduled_start_at
+            if sched_start.tzinfo is None:
+                sched_start = sched_start.replace(tzinfo=timezone.utc)
+            if now < sched_start:
+                raise ForbiddenException("This live test has not started yet.")
+
+        # Resolve requested attempt mode: client requested mode is sanitized,
+        # but topic practice drills strictly default to PRACTICE.
+        validated_mode = "PRACTICE" if (mode and str(mode).upper() == "PRACTICE") else "EXAM"
+        if exam.exam_type == "TOPIC_PRACTICE":
+            validated_mode = "PRACTICE"
+
         # 2. Check for an existing IN_PROGRESS attempt
         existing_attempt_query = (
             select(ExamAttempt)
@@ -88,11 +147,10 @@ class ExamEngineService:
         existing_res = await self.db.execute(existing_attempt_query)
         attempt = existing_res.scalar_one_or_none()
 
-        now = utc_now()
-
-        # Check if active attempt has expired in the background
+        # Check if active attempt has expired in the background (EXAM mode only)
         if attempt:
-            if attempt.expires_at and now >= attempt.expires_at:
+            validated_mode = getattr(attempt, "attempt_mode", "EXAM") or "EXAM"
+            if validated_mode == "EXAM" and attempt.expires_at and now >= attempt.expires_at:
                 # Auto-submit / expire
                 await self.submit_attempt(attempt.id, user_id, is_auto_expired=True)
                 attempt = None
@@ -132,55 +190,107 @@ class ExamEngineService:
             }
 
         exam_version = getattr(exam, "version", 1)
+        neg_marks = Decimal("0.00") if validated_mode == "PRACTICE" else exam.negative_marks_per_question
         snapshot = {
             "exam_version": exam_version,
             "exam_id": str(exam.id),
+            "attempt_mode": validated_mode,
             "total_questions": len(snapshot_questions),
             "positive_marks": str(exam.positive_marks_per_question),
-            "negative_marks": str(exam.negative_marks_per_question),
+            "negative_marks": str(neg_marks),
             "total_marks": str(exam.total_marks),
             "questions": snapshot_questions,
         }
 
         if not attempt:
-            # 3. Check and deduct 1 mock credit with pessimistic row locking (with_for_update)
-            user_lock_query = select(User).where(User.id == user_id).with_for_update()
-            user_lock_res = await self.db.execute(user_lock_query)
-            user_row = user_lock_res.scalar_one_or_none()
-            if not user_row:
-                raise NotFoundException("User not found")
+            # 3. Acquire pessimistic lock on the user to serialize concurrent attempt starts
+            # and prevent duplicate attempts / double credit deductions under high concurrency
+            user_lock_query = select(User.id).where(User.id == user_id).with_for_update()
+            await self.db.execute(user_lock_query)
 
-            if user_row.mock_credits <= 0:
-                raise HTTPException(
-                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                    detail="You have used all 20 free mock credits. Please upgrade or contact support for additional credits.",
-                )
+            # Re-check under lock whether another concurrent request just started this attempt
+            existing_under_lock = await self.db.execute(existing_attempt_query)
+            attempt = existing_under_lock.scalar_one_or_none()
 
-            user_row.mock_credits -= 1
-            await self.db.flush()
+        if not attempt:
+            # 4. Check and deduct 1 mock credit idempotently via centralized WalletService
+            # Free exams, active scheduled live events, and free practice drills do not deduct credits
+            is_active_live_event = False
+            if getattr(exam, "is_scheduled_event", False) and exam.scheduled_start_at and exam.scheduled_end_at:
+                sched_start = exam.scheduled_start_at if exam.scheduled_start_at.tzinfo else exam.scheduled_start_at.replace(tzinfo=timezone.utc)
+                sched_end = exam.scheduled_end_at if exam.scheduled_end_at.tzinfo else exam.scheduled_end_at.replace(tzinfo=timezone.utc)
+                if sched_start <= now <= sched_end:
+                    is_active_live_event = True
 
-            # Create new attempt with frozen immutable snapshot
-            started_at = now
-            expires_at = started_at + timedelta(minutes=exam.duration_minutes)
-            attempt = ExamAttempt(
-                id=uuid.uuid4(),
-                exam_id=exam.id,
-                user_id=user_id,
-                status="IN_PROGRESS",
-                started_at=started_at,
-                expires_at=expires_at,
-                exam_version=exam_version,
-                scoring_snapshot=snapshot,
+            is_free_attempt = (
+                exam.is_free
+                or is_active_live_event
+                or (validated_mode == "PRACTICE" and exam.exam_type == "TOPIC_PRACTICE")
             )
-            self.db.add(attempt)
-            await self.db.flush()
-            # Reload with answers
-            await self.db.refresh(attempt, ["answers"])
-        elif attempt.scoring_snapshot is None:
-            # Upgrade existing in-progress attempt with snapshot
-            attempt.scoring_snapshot = snapshot
-            attempt.exam_version = exam_version
-            await self.db.flush()
+            attempt_id = uuid.uuid4()
+            started_at = now
+            expires_at = (started_at + timedelta(minutes=exam.duration_minutes)) if validated_mode == "EXAM" else None
+
+            try:
+                nested_tx = self.db.begin_nested()
+                if inspect.iscoroutine(nested_tx):
+                    nested_tx = await nested_tx
+                async with nested_tx:
+                    if not is_free_attempt:
+                        await WalletService.consume_attempt_credit(self.db, user_id=user_id, attempt_id=attempt_id)
+
+                    # Create new attempt with frozen immutable snapshot
+                    attempt = ExamAttempt(
+                        id=attempt_id,
+                        exam_id=exam.id,
+                        user_id=user_id,
+                        status="IN_PROGRESS",
+                        attempt_mode=validated_mode,
+                        started_at=started_at,
+                        expires_at=expires_at,
+                        exam_version=exam_version,
+                        scoring_snapshot=snapshot,
+                    )
+                    self.db.add(attempt)
+                    await self.db.flush()
+            except IntegrityError as exc:
+                # Concurrency defense-in-depth: Handle collision against partial unique index
+                # uq_exam_attempts_user_exam_in_progress gracefully without failing the request.
+                # Must match ONLY the exact target constraint name.
+                TARGET_CONSTRAINT = "uq_exam_attempts_user_exam_in_progress"
+                constraint_name = self._extract_constraint_name(exc)
+                if constraint_name != TARGET_CONSTRAINT:
+                    raise  # Re-raise unrelated integrity errors (e.g. FK violations, other unique keys)
+
+                # Savepoint was rolled back cleanly, reverting the credit deduction and attempt insert.
+                # Retrieve the winning active attempt under lock
+                existing_under_lock = await self.db.execute(existing_attempt_query)
+                attempt = existing_under_lock.scalar_one_or_none()
+                if not attempt:
+                    raise
+
+            # If this was our newly created attempt, refresh with answers
+            if attempt.id == attempt_id:
+                await self.db.refresh(attempt, ["answers"])
+            else:
+                # Reclaimed winning attempt from collision: restore persisted attempt mode
+                validated_mode = getattr(attempt, "attempt_mode", "EXAM") or "EXAM"
+                if attempt.scoring_snapshot is None:
+                    attempt.scoring_snapshot = snapshot
+                    attempt.exam_version = exam_version
+                    if not getattr(attempt, "attempt_mode", None):
+                        attempt.attempt_mode = validated_mode
+                    await self.db.flush()
+        else:
+            # Resumed attempt (or attempt detected during lock acquisition): restore persisted attempt mode
+            validated_mode = getattr(attempt, "attempt_mode", "EXAM") or "EXAM"
+            if attempt.scoring_snapshot is None:
+                # Upgrade existing in-progress attempt with snapshot
+                attempt.scoring_snapshot = snapshot
+                attempt.exam_version = exam_version
+                if not getattr(attempt, "attempt_mode", None):
+                    attempt.attempt_mode = validated_mode
+                await self.db.flush()
 
         # Map answers for quick lookup
         answers_map = {ans.question_id: ans for ans in attempt.answers}
@@ -261,9 +371,10 @@ class ExamEngineService:
             attempt_id=attempt.id,
             exam_id=exam.id,
             status=attempt.status,
+            attempt_mode=getattr(attempt, "attempt_mode", validated_mode) or validated_mode,
             duration_minutes=exam.duration_minutes,
             started_at=attempt.started_at or now,
-            expires_at=attempt.expires_at or now,
+            expires_at=attempt.expires_at,
             server_time=now,
             questions=questions_payload,
         )
@@ -342,13 +453,15 @@ class ExamEngineService:
     ) -> Tuple[int, int, Decimal]:
         """
         Calculates dynamic All-Bengal Rank, total candidates, and percentile
-        for a submitted attempt.
+        for a submitted attempt. Strictly filters on official EXAM attempts so practice
+        attempts never distort the state leaderboard.
         """
         rank_query = (
             select(func.count(AttemptResult.id))
             .join(ExamAttempt, AttemptResult.attempt_id == ExamAttempt.id)
             .where(
                 ExamAttempt.exam_id == exam_id,
+                ExamAttempt.attempt_mode == "EXAM",
                 ExamAttempt.status.in_(["SUBMITTED", "EXPIRED"]),
                 AttemptResult.score > score,
             )
@@ -360,6 +473,7 @@ class ExamEngineService:
             select(func.count(ExamAttempt.id))
             .where(
                 ExamAttempt.exam_id == exam_id,
+                ExamAttempt.attempt_mode == "EXAM",
                 ExamAttempt.status.in_(["SUBMITTED", "EXPIRED"]),
             )
         )
@@ -414,12 +528,16 @@ class ExamEngineService:
 
                 if attempt.result:
                     r = attempt.result
-                    rank, total_candidates, percentile = await self._calculate_rank_and_percentile(
-                        attempt.exam_id, r.score
-                    )
+                    if attempt.attempt_mode == "EXAM":
+                        rank, total_candidates, percentile = await self._calculate_rank_and_percentile(
+                            attempt.exam_id, r.score
+                        )
+                    else:
+                        rank, total_candidates, percentile = None, None, None
                     return AttemptSubmitResponse(
                         attempt_id=attempt.id,
                         status=attempt.status,
+                        attempt_mode=attempt.attempt_mode,
                         submitted_at=attempt.submitted_at or attempt.updated_at,
                         score=r.score,
                         total_marks=attempt.exam.total_marks,
@@ -453,7 +571,10 @@ class ExamEngineService:
                 snap_questions = snapshot.get("questions", {})
                 total_questions = snapshot.get("total_questions", len(snap_questions))
                 pos_mark = Decimal(str(snapshot.get("positive_marks", exam.positive_marks_per_question)))
-                neg_mark = Decimal(str(snapshot.get("negative_marks", exam.negative_marks_per_question)))
+                if attempt.attempt_mode == "PRACTICE":
+                    neg_mark = Decimal("0.00")
+                else:
+                    neg_mark = Decimal(str(snapshot.get("negative_marks", exam.negative_marks_per_question)))
 
                 for q_id_str, q_info in snap_questions.items():
                     q_id = uuid.UUID(q_id_str)
@@ -475,7 +596,7 @@ class ExamEngineService:
                 # Fallback to live exam questions for legacy attempts without snapshot
                 total_questions = len(exam.exam_questions)
                 pos_mark = exam.positive_marks_per_question
-                neg_mark = exam.negative_marks_per_question
+                neg_mark = Decimal("0.00") if attempt.attempt_mode == "PRACTICE" else exam.negative_marks_per_question
 
                 for eq in exam.exam_questions:
                     q = eq.question
@@ -519,13 +640,17 @@ class ExamEngineService:
             self.db.add(result_record)
             await self.db.flush()
 
-            rank, total_candidates, percentile = await self._calculate_rank_and_percentile(
-                exam.id, result_record.score
-            )
+            if attempt.attempt_mode == "EXAM":
+                rank, total_candidates, percentile = await self._calculate_rank_and_percentile(
+                    exam.id, result_record.score
+                )
+            else:
+                rank, total_candidates, percentile = None, None, None
 
             return AttemptSubmitResponse(
                 attempt_id=attempt.id,
                 status=attempt.status,
+                attempt_mode=attempt.attempt_mode,
                 submitted_at=now,
                 score=result_record.score,
                 total_marks=exam.total_marks,
@@ -605,6 +730,7 @@ class ExamEngineService:
 
                 user_ans = answers_map.get(q_id)
                 selected_opt_id = user_ans.selected_option_id if user_ans else None
+                is_marked = bool(user_ans.is_marked_for_review) if user_ans else False
 
                 is_correct_selection = None
                 if selected_opt_id:
@@ -626,6 +752,7 @@ class ExamEngineService:
                         options=options_review,
                         user_selected_option_id=selected_opt_id,
                         is_correct_selection=is_correct_selection,
+                        is_marked_for_review=is_marked,
                     )
                 )
         else:
@@ -648,6 +775,7 @@ class ExamEngineService:
 
                 user_ans = answers_map.get(q.id)
                 selected_opt_id = user_ans.selected_option_id if user_ans else None
+                is_marked = bool(user_ans.is_marked_for_review) if user_ans else False
 
                 is_correct_selection = None
                 if selected_opt_id:
@@ -668,6 +796,7 @@ class ExamEngineService:
                         options=options_review,
                         user_selected_option_id=selected_opt_id,
                         is_correct_selection=is_correct_selection,
+                        is_marked_for_review=is_marked,
                     )
                 )
 
@@ -675,9 +804,26 @@ class ExamEngineService:
         if attempt.started_at and attempt.submitted_at:
             time_taken = int((attempt.submitted_at - attempt.started_at).total_seconds())
 
-        rank, total_candidates, percentile = await self._calculate_rank_and_percentile(
-            exam.id, result.score
+        if attempt.attempt_mode == "EXAM":
+            rank, total_candidates, percentile = await self._calculate_rank_and_percentile(
+                exam.id, result.score
+            )
+        else:
+            rank, total_candidates, percentile = None, None, None
+
+        pos_mark = (
+            Decimal(str(attempt.scoring_snapshot.get("positive_marks", exam.positive_marks_per_question)))
+            if (attempt.scoring_snapshot and "positive_marks" in attempt.scoring_snapshot)
+            else exam.positive_marks_per_question
         )
+        if attempt.attempt_mode == "PRACTICE":
+            neg_mark = Decimal("0.00")
+        else:
+            neg_mark = (
+                Decimal(str(attempt.scoring_snapshot.get("negative_marks", exam.negative_marks_per_question)))
+                if (attempt.scoring_snapshot and "negative_marks" in attempt.scoring_snapshot)
+                else exam.negative_marks_per_question
+            )
 
         return AttemptResultDetailResponse(
             attempt_id=attempt.id,
@@ -685,6 +831,7 @@ class ExamEngineService:
             exam_title_en=exam.title_en,
             exam_title_bn=exam.title_bn,
             status=attempt.status,
+            attempt_mode=attempt.attempt_mode or "EXAM",
             score=result.score,
             total_marks=exam.total_marks,
             total_questions=result.total_questions,
@@ -693,6 +840,8 @@ class ExamEngineService:
             incorrect_count=result.incorrect_count,
             unattempted_count=result.unattempted_count,
             accuracy_percentage=result.accuracy_percentage,
+            positive_marks_per_question=pos_mark,
+            negative_marks_per_question=neg_mark,
             rank=rank,
             total_candidates=total_candidates,
             percentile=percentile,
@@ -756,12 +905,51 @@ class ExamEngineService:
             message=f"Successfully synced {synced_count} answer updates",
         )
 
+    async def get_claimed_guest_attempt(
+        self, user_id: uuid.UUID, exam_id: uuid.UUID, attempt_id: Optional[uuid.UUID] = None
+    ) -> Optional[GuestAttemptClaimResponse]:
+        """Retrieves existing claimed attempt for idempotency."""
+        conditions = [
+            ExamAttempt.user_id == user_id,
+            ExamAttempt.exam_id == exam_id,
+            ExamAttempt.status == "SUBMITTED",
+        ]
+        if attempt_id:
+            conditions.append(ExamAttempt.id == attempt_id)
+
+        query = (
+            select(ExamAttempt)
+            .where(*conditions)
+            .options(
+                selectinload(ExamAttempt.result),
+                selectinload(ExamAttempt.exam),
+            )
+            .order_by(ExamAttempt.submitted_at.desc())
+        )
+        res = await self.db.execute(query)
+        attempt = res.scalars().first()
+        if attempt and attempt.result:
+            return GuestAttemptClaimResponse(
+                attempt_id=attempt.id,
+                exam_id=attempt.exam_id,
+                attempt_mode=getattr(attempt, "attempt_mode", "PRACTICE") or "PRACTICE",
+                score=attempt.result.score,
+                total_marks=attempt.exam.total_marks if attempt.exam else Decimal("0.00"),
+                accuracy_percentage=attempt.result.accuracy_percentage,
+                status="SUBMITTED",
+            )
+        return None
+
     async def claim_guest_attempt(
-        self, user_id: uuid.UUID, payload: GuestAttemptClaimRequest
+        self,
+        user_id: uuid.UUID,
+        payload: GuestAttemptClaimRequest,
+        attempt_id: Optional[uuid.UUID] = None,
     ) -> GuestAttemptClaimResponse:
         """
         Records an attempt that was taken locally in guest drill mode,
         linking it to the newly created/authenticated student account.
+        Supports deterministic attempt_id binding and idempotency.
         """
         now = utc_now()
         started_at = payload.started_at or (now - timedelta(seconds=max(60, payload.time_taken_seconds)))
@@ -815,14 +1003,25 @@ class ExamEngineService:
         if not exam:
             raise NotFoundException("No matching exam available to record attempt")
 
-        attempt_id = uuid.uuid4()
+        # Check for existing idempotent claim
+        if attempt_id:
+            existing = await self.get_claimed_guest_attempt(user_id, exam.id, attempt_id)
+            if existing:
+                return existing
+
+        attempt_mode = "PRACTICE" if (payload.mode and str(payload.mode).upper() == "PRACTICE") else "EXAM"
+        if exam.exam_type == "TOPIC_PRACTICE":
+            attempt_mode = "PRACTICE"
+
+        target_attempt_id = attempt_id or uuid.uuid4()
         attempt = ExamAttempt(
-            id=attempt_id,
+            id=target_attempt_id,
             exam_id=exam.id,
             user_id=user_id,
             status="SUBMITTED",
+            attempt_mode=attempt_mode,
             started_at=started_at,
-            expires_at=started_at + timedelta(minutes=exam.duration_minutes),
+            expires_at=(started_at + timedelta(minutes=exam.duration_minutes)) if attempt_mode == "EXAM" else None,
             submitted_at=submitted_at,
         )
         self.db.add(attempt)
@@ -860,7 +1059,8 @@ class ExamEngineService:
                     total_score += Decimal(str(exam.positive_marks_per_question))
                 else:
                     incorrect_count += 1
-                    total_score -= Decimal(str(exam.negative_marks_per_question))
+                    if attempt_mode != "PRACTICE":
+                        total_score -= Decimal(str(exam.negative_marks_per_question))
 
                 ans_record = AttemptAnswer(
                     id=uuid.uuid4(),
@@ -898,6 +1098,7 @@ class ExamEngineService:
         return GuestAttemptClaimResponse(
             attempt_id=attempt_id,
             exam_id=exam.id,
+            attempt_mode=attempt_mode,
             score=result.score,
             total_marks=exam.total_marks,
             accuracy_percentage=accuracy,

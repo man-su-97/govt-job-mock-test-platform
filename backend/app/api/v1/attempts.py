@@ -1,12 +1,13 @@
 import uuid
 from decimal import Decimal
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.security import AuthenticatedUser, get_current_user
+from app.services.guest_service import GuestTrialService, GUEST_COOKIE_NAME
 from app.db.base import utc_now
 from app.db.models.attempt import ExamAttempt, AttemptAnswer, AttemptResult
 from app.db.models.exam import Exam, ExamQuestion
@@ -64,7 +65,10 @@ async def get_my_dashboard_summary(
         .where(
             ExamAttempt.user_id == user_id,
             ExamAttempt.status == "IN_PROGRESS",
-            ExamAttempt.expires_at > now,
+            or_(
+                ExamAttempt.expires_at.is_(None),
+                ExamAttempt.expires_at > now,
+            ),
         )
         .order_by(ExamAttempt.started_at.desc())
         .limit(1)
@@ -88,6 +92,7 @@ async def get_my_dashboard_summary(
             exam_id=ip_attempt.exam_id,
             exam_title_en=ip_attempt.exam.title_en,
             exam_title_bn=ip_attempt.exam.title_bn,
+            attempt_mode=getattr(ip_attempt, "attempt_mode", "EXAM") or "EXAM",
             started_at=ip_attempt.started_at,
             expires_at=ip_attempt.expires_at,
             answered_count=answered,
@@ -118,6 +123,7 @@ async def get_my_dashboard_summary(
             exam_title_en=a.exam.title_en,
             exam_title_bn=a.exam.title_bn,
             status=a.status,
+            attempt_mode=getattr(a, "attempt_mode", "EXAM") or "EXAM",
             submitted_at=a.submitted_at,
             score=a.result.score if a.result else None,
             total_marks=a.exam.total_marks,
@@ -140,13 +146,13 @@ async def get_my_dashboard_summary(
     # 4. Fetch current user's mock credits
     from app.db.models.user import User
     user_row = await db.get(User, user_id)
-    credits_remaining = user_row.mock_credits if user_row else 20
+    credits_remaining = user_row.mock_credits if user_row else 25
 
     return DashboardSummaryResponse(
         in_progress=in_progress,
         recent_attempts=recent_attempts,
         monthly_attempts_used=monthly_used,
-        monthly_free_quota=20,
+        monthly_free_quota=25,
         mock_credits=credits_remaining,
     )
 
@@ -185,6 +191,7 @@ async def get_my_test_history(
                 exam_id=a.exam_id,
                 exam_title_en=a.exam.title_en,
                 exam_title_bn=a.exam.title_bn,
+                attempt_mode=getattr(a, "attempt_mode", "EXAM") or "EXAM",
                 subject=a.exam.subject,
                 chapter=a.exam.chapter,
                 status=a.status,
@@ -467,7 +474,7 @@ async def start_or_resume_attempt(
 ):
     service = ExamEngineService(db)
     return await service.start_or_resume_attempt(
-        exam_id=payload.exam_id, user_id=uuid.UUID(current_user.id)
+        exam_id=payload.exam_id, user_id=uuid.UUID(current_user.id), mode=payload.mode
     )
 
 
@@ -533,15 +540,50 @@ async def batch_sync_offline_answers(
 @router.post("/claim-guest", response_model=GuestAttemptClaimResponse)
 async def claim_guest_attempt(
     payload: GuestAttemptClaimRequest,
+    request: Request,
     current_user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Persists a practice drill attempt completed in guest mode,
     recording it under the student's newly created or authenticated account.
+    Enforces strict security checks:
+    1. Requires a valid, cryptographically signed guest cookie.
+    2. Validates that the requested exam ID matches the stored guest trial exam ID.
+    3. Rejects already claimed trials (HTTP 409 Conflict).
+    4. Guarantees atomic and idempotent claim execution.
     """
-    service = ExamEngineService(db)
-    return await service.claim_guest_attempt(
-        user_id=uuid.UUID(current_user.id),
-        payload=payload,
+    raw_cookie = request.cookies.get(GUEST_COOKIE_NAME)
+    valid_token = GuestTrialService.verify_signed_token(raw_cookie)
+    if not valid_token:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="VALID_GUEST_COOKIE_REQUIRED",
+        )
+
+    try:
+        req_exam_uuid = uuid.UUID(str(payload.exam_id))
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="INVALID_EXAM_ID",
+        )
+
+    token_hash = GuestTrialService.hash_token(valid_token)
+    user_uuid = uuid.UUID(current_user.id)
+
+    # Atomically validate and claim guest trial against the expected exam
+    trial = await GuestTrialService.claim_guest_trial(
+        db=db,
+        token_hash=token_hash,
+        user_id=user_uuid,
+        expected_exam_id=req_exam_uuid,
     )
+
+    service = ExamEngineService(db)
+    claim_result = await service.claim_guest_attempt(
+        user_id=user_uuid,
+        payload=payload,
+        attempt_id=trial.id,
+    )
+    return claim_result

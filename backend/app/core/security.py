@@ -140,6 +140,29 @@ async def get_current_user(
         )
 
 
+async def get_current_user_optional(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer),
+) -> Optional[AuthenticatedUser]:
+    """Resolves authenticated user if Bearer token present and valid, else returns None."""
+    if not credentials or not credentials.credentials:
+        return None
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            settings.SUPABASE_JWT_SECRET,
+            algorithms=["HS256"],
+            options={"verify_aud": False},
+        )
+        user_id = payload.get("sub")
+        email = payload.get("email", "")
+        role = payload.get("app_metadata", {}).get("role") or payload.get("role") or "STUDENT"
+        if not user_id:
+            return None
+        return AuthenticatedUser(id=user_id, email=email, role=role)
+    except jwt.PyJWTError:
+        return None
+
+
 async def get_current_admin(
     user: AuthenticatedUser = Depends(get_current_user),
 ) -> AuthenticatedUser:

@@ -11,9 +11,11 @@ class UserProfileResponse(BaseModel):
     phone_number: Optional[str] = None
     full_name: str | None = None
     role: str
-    preferred_language: str
-    mock_credits: int = 20
-    created_at: datetime
+    preferred_language: str = "en"
+    mock_credits: int = 25
+    last_login_at: Optional[datetime] = None
+    is_active: Optional[bool] = True
+    created_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

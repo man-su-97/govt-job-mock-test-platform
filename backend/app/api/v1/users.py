@@ -13,6 +13,7 @@ from app.db.models.exam import Exam, ExamQuestion
 from app.db.models.question import Question, QuestionRevision, QuestionOption
 from app.db.models.user import User
 from app.db.session import get_db
+from app.schemas.auth import UserProfileResponse, UserProfileUpdate
 
 router = APIRouter(prefix="/users", tags=["Student Profile & Analytics"])
 
@@ -42,7 +43,7 @@ class SpeedMetrics(BaseModel):
 
 class AdvancedStudentAnalyticsResponse(BaseModel):
     mock_credits: int
-    total_credits: int = 20
+    total_credits: int = 25
     total_tests_completed: int
     overall_accuracy: float
     topic_accuracy: List[TopicAccuracyItem]
@@ -69,8 +70,8 @@ async def get_my_advanced_analytics(
         user_id = uuid.UUID(str(current_user.id))
     except (ValueError, TypeError):
         return AdvancedStudentAnalyticsResponse(
-            mock_credits=20,
-            total_credits=20,
+            mock_credits=25,
+            total_credits=25,
             total_tests_completed=0,
             overall_accuracy=0.0,
             topic_accuracy=[],
@@ -86,7 +87,7 @@ async def get_my_advanced_analytics(
 
     # 1. Fetch current user row for accurate mock_credits balance
     user_row = await db.get(User, user_id)
-    credits_remaining = user_row.mock_credits if user_row else 20
+    credits_remaining = user_row.mock_credits if user_row else 25
 
     # 2. Fetch all submitted or expired attempts with questions and results
     query = (
@@ -202,8 +203,9 @@ async def get_my_advanced_analytics(
         total_questions_attempted=total_timed_questions,
     )
 
-    # 5. Timeseries Trends (Last 5 mock exam scores, chronological)
-    recent_5 = list(reversed(attempts[:5]))
+    # 5. Timeseries Trends (Last 5 official mock exam scores, chronological)
+    exam_attempts = [a for a in attempts if getattr(a, "attempt_mode", "EXAM") == "EXAM"]
+    recent_5 = list(reversed(exam_attempts[:5]))
     trends: List[ScoreTrendItem] = []
     for a in recent_5:
         if a.result and a.submitted_at:
@@ -224,7 +226,7 @@ async def get_my_advanced_analytics(
 
     return AdvancedStudentAnalyticsResponse(
         mock_credits=credits_remaining,
-        total_credits=20,
+        total_credits=25,
         total_tests_completed=total_completed,
         overall_accuracy=overall_acc,
         topic_accuracy=topic_accuracy_list,
@@ -233,3 +235,53 @@ async def get_my_advanced_analytics(
         weak_topics=weak_topics,
         strong_topics=strong_topics,
     )
+
+
+@router.get("/me", response_model=UserProfileResponse)
+async def get_my_profile_user_alias(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    user_uuid = uuid.UUID(current_user.id)
+    user = await db.get(User, user_uuid)
+    if not user:
+        user = User(
+            id=user_uuid,
+            email=current_user.email,
+            role=current_user.role,
+            preferred_language="en",
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+    return user
+
+
+@router.patch("/me", response_model=UserProfileResponse)
+async def update_my_profile_user_alias(
+    payload: UserProfileUpdate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    user_uuid = uuid.UUID(current_user.id)
+    user = await db.get(User, user_uuid)
+    if not user:
+        user = User(
+            id=user_uuid,
+            email=current_user.email,
+            role=current_user.role,
+            phone_number=payload.phone_number,
+            preferred_language=payload.preferred_language or "en",
+            full_name=payload.full_name,
+        )
+        db.add(user)
+    else:
+        if payload.full_name is not None:
+            user.full_name = payload.full_name
+        if payload.phone_number is not None:
+            user.phone_number = payload.phone_number
+        if payload.preferred_language is not None:
+            user.preferred_language = payload.preferred_language
+    await db.commit()
+    await db.refresh(user)
+    return user
