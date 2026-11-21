@@ -5,6 +5,15 @@ from app.db.models.question import Question, QuestionRevision, QuestionOption
 from app.db.models.exam import Exam, ExamQuestion
 from app.db.models.queue import ExamProcessingQueue
 from app.db.models.attempt import ExamAttempt, AttemptAnswer, AttemptResult
+from app.db.models.promotion import (
+    WalletTransaction,
+    Coupon,
+    CouponRedemption,
+    PromotionalBanner,
+)
+from app.db.models.guest import GuestTrial
+from app.db.models.setting import AISetting
+from app.db.models.auth_event import AuthEvent
 
 __all__ = [
     "Base",
@@ -21,4 +30,11 @@ __all__ = [
     "ExamAttempt",
     "AttemptAnswer",
     "AttemptResult",
+    "WalletTransaction",
+    "Coupon",
+    "CouponRedemption",
+    "PromotionalBanner",
+    "GuestTrial",
+    "AISetting",
+    "AuthEvent",
 ]

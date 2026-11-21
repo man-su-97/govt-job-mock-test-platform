@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, List, Optional
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, JSON
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint, JSON, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,6 +17,16 @@ if TYPE_CHECKING:
 
 class ExamAttempt(Base, TimestampMixin):
     __tablename__ = "exam_attempts"
+    __table_args__ = (
+        Index(
+            "uq_exam_attempts_user_exam_in_progress",
+            "user_id",
+            "exam_id",
+            unique=True,
+            postgresql_where=text("status = 'IN_PROGRESS' AND user_id IS NOT NULL"),
+        ),
+        Index("ix_exam_attempts_exam_id_mode", "exam_id", "attempt_mode"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -44,6 +54,19 @@ class ExamAttempt(Base, TimestampMixin):
     # Immutable Test Versioning & Snapshot
     exam_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     scoring_snapshot: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    attempt_mode: Mapped[str] = mapped_column(
+        String(32), default="EXAM", nullable=False
+    )  # EXAM, PRACTICE
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("attempt_mode", "EXAM")
+        mock_fields = {}
+        for rel in ("exam", "answers", "result"):
+            if rel in kwargs and not hasattr(kwargs[rel], "_sa_instance_state"):
+                mock_fields[rel] = kwargs.pop(rel)
+        super().__init__(**kwargs)
+        for k, v in mock_fields.items():
+            self.__dict__[k] = v
 
     exam: Mapped["Exam"] = relationship("Exam", back_populates="attempts")
     answers: Mapped[List["AttemptAnswer"]] = relationship(

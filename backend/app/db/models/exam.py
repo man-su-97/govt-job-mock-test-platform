@@ -1,8 +1,9 @@
 from __future__ import annotations
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, List, Optional
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, Numeric, String, Table, UniqueConstraint, JSON
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Table, Text, UniqueConstraint, JSON
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -86,6 +87,12 @@ class Exam(Base, TimestampMixin):
     )  # NONE, PENDING, IN_PROGRESS, COMPLETED, FAILED
     ai_total_questions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     ai_processed_questions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Live & Scheduled Coaching / Sunday Mega Mock Events
+    is_scheduled_event: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    scheduled_start_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    scheduled_end_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    syllabus_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     category: Mapped[Optional["ExamCategory"]] = relationship("ExamCategory", back_populates="exams")
     categories: Mapped[List["ExamCategory"]] = relationship(
