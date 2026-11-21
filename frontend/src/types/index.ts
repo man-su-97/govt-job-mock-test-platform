@@ -315,3 +315,85 @@ export interface LeaderboardResponse {
   total_participants: number;
   entries: LeaderboardEntry[];
 }
+
+// ── Business Analytics & Operations ───────────────────────────────────────────
+export interface LiveActivityStats {
+  live_exam_takers_now: number;
+  active_last_24h: number;
+  active_last_7d: number;
+  active_last_30d: number;
+}
+
+export interface RegistrationStats {
+  registered_today: number;
+  registered_this_week: number;
+  registered_this_month: number;
+  total_registered: number;
+}
+
+export interface AttemptEngagementStats {
+  total_attempts: number;
+  started_attempts: number;
+  completed_attempts: number;
+  in_progress_attempts: number;
+  abandoned_attempts: number;
+  completion_rate_pct: number;
+  abandonment_rate_pct: number;
+  avg_time_spent_per_completed_test_mins: number;
+  avg_session_duration_mins: number;
+  avg_tests_attempted_per_student: number;
+}
+
+export interface CategoryPopularityItem {
+  category_id?: string | null;
+  category_name: string;
+  category_slug: string;
+  attempt_count: number;
+  percentage_of_total: number;
+}
+
+export interface HotLeadStudentItem {
+  id: string;
+  email: string;
+  masked_phone: string;
+  full_name?: string | null;
+  mock_credits: number;
+  attempt_count: number;
+  created_at: string;
+}
+
+export interface RevenueAnalyticsStats {
+  is_configured: boolean;
+  gateway_status: string;
+  total_revenue_inr: number;
+  daily_revenue_inr: number;
+  monthly_revenue_inr: number;
+  active_paid_subscriptions: number;
+  expired_subscriptions: number;
+  free_tier_aspirants: number;
+  successful_transactions_count: number;
+  failed_transactions_count: number;
+  refunds_count: number;
+  avg_revenue_per_paying_student_inr: number;
+  integration_notes: string;
+}
+
+export interface PlatformHealthStats {
+  db_status: string;
+  active_in_progress_attempts: number;
+  ai_processing_pending_jobs: number;
+  ai_processing_completed_jobs: number;
+}
+
+export interface BusinessAnalyticsOverviewResponse {
+  timeframe: "24h" | "7d" | "30d" | "all";
+  generated_at: string;
+  live_activity: LiveActivityStats;
+  registrations: RegistrationStats;
+  engagement: AttemptEngagementStats;
+  category_popularity: CategoryPopularityItem[];
+  revenue: RevenueAnalyticsStats;
+  hot_leads: HotLeadStudentItem[];
+  platform_health: PlatformHealthStats;
+}
+

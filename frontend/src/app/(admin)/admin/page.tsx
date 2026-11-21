@@ -33,6 +33,7 @@ import {
   Eye,
   UserCheck,
   UserX,
+  BarChart3,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -44,6 +45,7 @@ import { ManageCategoriesModal } from "@/components/admin/ManageCategoriesModal"
 import { AdminPdfExtractorModal } from "@/components/admin/AdminPdfExtractorModal";
 import { AdminCouponModal, AdminCoupon } from "@/components/admin/AdminCouponModal";
 import { AdminAiSettingsModal } from "@/components/admin/AdminAiSettingsModal";
+import { BusinessAnalyticsDashboard } from "@/components/admin/BusinessAnalyticsDashboard";
 import { QuestionRow, MockTestFormData } from "@/components/admin/types";
 
 export interface AdminAuthEvent {
@@ -108,7 +110,7 @@ export default function ProtectedAdminPage() {
   const [isAdminAuth, setIsAdminAuth] = useState(false);
 
   // Top-Level Navigation Tabs (Industry Standard Flow)
-  const [activeTab, setActiveTab] = useState<"MOCKS" | "USERS" | "COUPONS">("MOCKS");
+  const [activeTab, setActiveTab] = useState<"ANALYTICS" | "MOCKS" | "USERS" | "COUPONS">("ANALYTICS");
 
   // Editor Workspace State: "CATALOG" (list view) vs "CREATE" / "EDIT" (full editor view)
   const [editorMode, setEditorMode] = useState<"CATALOG" | "CREATE" | "EDIT">("CATALOG");
@@ -758,6 +760,18 @@ export default function ProtectedAdminPage() {
           {/* Main Navigation Tabs */}
           <div className="flex space-x-2 border-b-2 border-slate-200 bg-white p-2 rounded-xl shadow-xs overflow-x-auto">
             <button
+              onClick={() => setActiveTab("ANALYTICS")}
+              className={`py-2 px-4 text-xs font-black rounded-lg transition-colors flex items-center space-x-2 whitespace-nowrap ${
+                activeTab === "ANALYTICS"
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "text-slate-700 hover:text-slate-950 hover:bg-slate-100"
+              }`}
+            >
+              <BarChart3 className="w-4 h-4 text-emerald-400" />
+              <span>Business Overview &amp; Analytics</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab("MOCKS")}
               className={`py-2 px-4 text-xs font-black rounded-lg transition-colors flex items-center space-x-2 whitespace-nowrap ${
                 activeTab === "MOCKS"
@@ -818,6 +832,11 @@ export default function ProtectedAdminPage() {
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
+          )}
+
+          {/* TAB 0: BUSINESS OVERVIEW & ANALYTICS */}
+          {activeTab === "ANALYTICS" && (
+            <BusinessAnalyticsDashboard onNotify={(msg) => setStatusMsg(msg)} />
           )}
 
           {/* TAB 1: MOCK TESTS CATALOG & QUICK CONTROLS */}

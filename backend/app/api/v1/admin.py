@@ -30,6 +30,7 @@ from app.db.models.user import User
 from app.db.models.auth_event import AuthEvent
 from app.db.session import get_db
 from app.schemas.category import CategoryResponse, CategoryCreateRequest, CategoryUpdateRequest
+from app.schemas.analytics import BusinessAnalyticsOverviewResponse
 from app.schemas.exam import ExamCreate, ExamListItem, ExamCategorySimple
 from app.schemas.question import QuestionCreate, QuestionOptionCreate, QuestionOptionResponse
 from app.schemas.promotion import (
@@ -45,6 +46,7 @@ from app.schemas.promotion import (
 from app.services.promotion_service import PromotionService
 from app.services.wallet_service import WalletService
 from app.services.question_service import QuestionService
+from app.services.business_analytics_service import get_business_analytics
 from app.services.sheet_parser import (
     extract_questions_from_pdf,
     generate_csv_template,
@@ -428,6 +430,28 @@ async def admin_login(
 
     token = create_access_token(str(user.id), user.email, user.role)
     return AdminLoginResponse(access_token=token, email=user.email, role=user.role)
+
+
+# --- Business Operations & Analytics Endpoints ---
+@router.get("/analytics/business", response_model=BusinessAnalyticsOverviewResponse)
+async def get_admin_business_analytics(
+    timeframe: str = Query("7d", pattern="^(24h|7d|30d|all)$"),
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Returns verified, database-backed business metrics for administrative intelligence:
+    - Real-time active test takers (last 5m)
+    - DAU, WAU, MAU active student counts
+    - Daily/weekly/monthly registrations
+    - Started vs Completed vs Abandoned attempt ratios
+    - Average time spent per completed test and session duration
+    - Most popular examination categories
+    - High-intent student leads with exhausted mock credits
+    - Authentic revenue stats (zero-fabrication guarantee)
+    - Platform health indicators
+    """
+    return await get_business_analytics(db=db, timeframe=timeframe)
 
 
 # --- User & Subscription Management Endpoints ---
