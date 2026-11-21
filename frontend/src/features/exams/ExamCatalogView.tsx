@@ -147,7 +147,7 @@ export const ExamCatalogView: React.FC = () => {
         });
 
         // Fallback: If filtering by TOPIC_PRACTICE and 0 records found with exact TOPIC_PRACTICE enum,
-        // show tests that have chapter or subject drills so practice mode is always accessible
+        // show tests that have chapter or subject drills so practice mode is accessible
         if (activeTab === "TOPIC_PRACTICE" && (!res.items || res.items.length === 0)) {
           const allRes = await apiClient.getExams({
             categorySlug: selectedCategory === "all" ? undefined : selectedCategory,
@@ -158,7 +158,7 @@ export const ExamCatalogView: React.FC = () => {
               e.exam_type === "SECTIONAL" ||
               (e.chapter && e.chapter !== "All")
           );
-          setExams(drills.length > 0 ? drills : allRes.items || []);
+          setExams(drills);
         } else {
           setExams(res.items || []);
         }
@@ -350,7 +350,8 @@ export const ExamCatalogView: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 auto-rows-fr items-stretch">
           {exams.map((exam) => {
             const isDrill =
-              activeTab === "TOPIC_PRACTICE" || exam.exam_type === "TOPIC_PRACTICE";
+              exam.exam_type === "TOPIC_PRACTICE" ||
+              (activeTab === "TOPIC_PRACTICE" && exam.exam_type !== "FULL_MOCK");
 
             return (
               <ExamCard

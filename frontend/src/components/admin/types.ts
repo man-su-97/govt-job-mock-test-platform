@@ -14,6 +14,8 @@ export interface QuestionRow {
   explanation_en: string | null;
   explanation_bn: string | null;
   difficulty: "EASY" | "MEDIUM" | "HARD" | string;
+  needs_review?: boolean;
+  subject?: string | null;
 }
 
 export type SourceLanguageMode = "BILINGUAL" | "ENGLISH_ONLY" | "BENGALI_ONLY";
@@ -40,4 +42,8 @@ export interface MockTestFormData {
   pass_percentage: number;
   is_published: boolean;
   is_free: boolean;
+  is_scheduled_event?: boolean;
+  scheduled_start_at?: string | null;
+  scheduled_end_at?: string | null;
+  syllabus_notes?: string | null;
 }

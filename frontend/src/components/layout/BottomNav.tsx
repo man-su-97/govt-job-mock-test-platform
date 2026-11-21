@@ -3,7 +3,7 @@
 import React, { Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Home, BookOpen, Target, User } from "lucide-react";
+import { Home, BookOpen, Radio, User } from "lucide-react";
 
 function BottomNavContent() {
   const pathname = usePathname();
@@ -14,14 +14,13 @@ function BottomNavContent() {
     return null;
   }
 
-  const isPracticeActive =
-    pathname === "/exams" && searchParams.get("type") === "TOPIC_PRACTICE";
-  const isMocksActive = pathname === "/exams" && !isPracticeActive;
+  const isLiveActive = pathname.startsWith("/live-tests");
+  const isMocksActive = pathname === "/exams";
 
   const navItems = [
     { label: "Home", href: "/dashboard", icon: Home, isActive: pathname === "/dashboard" },
     { label: "Mocks", href: "/exams", icon: BookOpen, isActive: isMocksActive },
-    { label: "Practice", href: "/exams?type=TOPIC_PRACTICE", icon: Target, isActive: isPracticeActive },
+    { label: "Live Tests", href: "/live-tests", icon: Radio, isActive: isLiveActive, hasLiveBadge: true },
     { label: "Profile", href: "/profile", icon: User, isActive: pathname === "/profile" },
   ];
 
@@ -41,11 +40,16 @@ function BottomNavContent() {
                   : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
               }`}
             >
-              <Icon
-                className={`w-5 h-5 mb-0.5 ${
-                  isActive ? "text-brand-primary stroke-[2.2]" : "text-slate-500"
-                }`}
-              />
+              <div className="relative">
+                <Icon
+                  className={`w-5 h-5 mb-0.5 ${
+                    isActive ? "text-brand-primary stroke-[2.2]" : "text-slate-500"
+                  }`}
+                />
+                {item.hasLiveBadge && (
+                  <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white animate-pulse" />
+                )}
+              </div>
               <span>{item.label}</span>
             </Link>
           );

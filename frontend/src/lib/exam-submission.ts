@@ -46,8 +46,10 @@ export async function executeExamSubmission(
   // ── Guest Mode Submission ──────────────────────────────────────────────────
   if (isGuest) {
     try {
+      const attemptMode = store.mode || "EXAM";
       const guestPayload = {
         time_taken_seconds: timeTaken,
+        mode: attemptMode,
         answers: session.questions.map((q) => ({
           question_id: q.question_id,
           selected_option_id: q.saved_answer.selected_option_id,
@@ -66,6 +68,7 @@ export async function executeExamSubmission(
             `wb_guest_payload_${session.attempt_id}`,
             JSON.stringify({
               exam_id: session.exam_id,
+              mode: attemptMode,
               time_taken_seconds: timeTaken,
               answers: session.questions.map((q) => ({
                 question_id: q.question_id,

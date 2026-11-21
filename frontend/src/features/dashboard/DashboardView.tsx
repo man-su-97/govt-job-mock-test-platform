@@ -13,6 +13,11 @@ import {
   Filter,
   User as UserIcon,
   Coins,
+  Radio,
+  X,
+  ArrowRight,
+  Gift,
+  Zap,
 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { DashboardSummary, ExamListItem, MajorSubject } from "@/types";
@@ -23,8 +28,11 @@ import { SubjectFilter } from "@/components/dashboard/SubjectFilter";
 import { HeroBanner } from "@/components/dashboard/HeroBanner";
 import { TargetExaminationsSection } from "@/components/dashboard/TargetExaminationsSection";
 
+import { siteConfig } from "@/config/site";
+
 // Helper to format remaining time
-function formatRemaining(expiresAt: string): string {
+function formatRemaining(expiresAt?: string | null): string {
+  if (!expiresAt) return "Self-Paced";
   const diff = Math.max(0, new Date(expiresAt).getTime() - Date.now());
   const totalSeconds = Math.floor(diff / 1000);
   const h = Math.floor(totalSeconds / 3600);
@@ -47,6 +55,7 @@ export const DashboardView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [isActivationDismissed, setIsActivationDismissed] = useState(false);
 
   // ── Subject & Chapter Taxonomy Filter State ────────────────────────────────
   const [selectedSubject, setSelectedSubject] = useState<string>("All");
@@ -57,6 +66,7 @@ export const DashboardView: React.FC = () => {
   useEffect(() => {
     if (typeof window !== "undefined") {
       setIsLoggedIn(!!localStorage.getItem("auth_token"));
+      setIsActivationDismissed(!!localStorage.getItem("dismissed_activation_banner"));
     }
   }, []);
 
@@ -137,13 +147,112 @@ export const DashboardView: React.FC = () => {
     setSelectedChapter(chapter);
   };
 
+  const upcomingLiveTest = exams.find((e) => {
+    if (!e.is_scheduled_event || !e.scheduled_end_at) return false;
+    return new Date(e.scheduled_end_at) >= new Date();
+  });
+  const recommendedMock = exams[0] || null;
+
+  const handleDismissActivation = () => {
+    setIsActivationDismissed(true);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("dismissed_activation_banner", "true");
+    }
+  };
+
   return (
     <div className="space-y-4 sm:space-y-6 pb-28 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto">
       {/* ── 1. Main Hero Section (Introduction & Primary Actions) ────────── */}
       <HeroBanner isLoggedIn={isLoggedIn} onLogout={handleLogout} />
 
-      {/* ── 2. Independent Target Examinations Section (Continuous Coverage) ── */}
+      {/* ── 2. Independent Target Examinations Section (Clean Horizontal Exam Pill Bar) ── */}
       <TargetExaminationsSection />
+
+      {/* ── Launch Bonus Activation Card for Fresh Signups (0 Completed Attempts) ── */}
+      {isLoggedIn && (!summary?.recent_attempts || summary.recent_attempts.length === 0) && !isActivationDismissed && (
+        <div className="relative p-5 rounded-2xl bg-gradient-to-r from-brand-primary via-indigo-600 to-indigo-800 text-white shadow-soft border border-indigo-400/30 overflow-hidden animate-in fade-in duration-200">
+          <div className="absolute top-0 right-0 -mr-10 -mt-10 w-40 h-40 bg-white/10 rounded-full blur-2xl pointer-events-none" />
+
+          <button
+            type="button"
+            onClick={handleDismissActivation}
+            className="absolute top-3.5 right-3.5 text-indigo-200 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+            title="Dismiss"
+          >
+            <X className="w-4 h-4" />
+          </button>
+
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-400 text-amber-950 shadow-2xs">
+                <Gift className="w-3.5 h-3.5" />
+                <span>Launch Bonus</span>
+              </span>
+              <span className="text-xs font-bold text-indigo-200">25 Free Mock Tests Unlocked</span>
+            </div>
+
+            <div className="space-y-1 pr-6">
+              <h3 className="text-base sm:text-lg font-black tracking-tight leading-snug">
+                Ready for your first official simulation?
+              </h3>
+              <p className="text-xs text-indigo-100 font-normal leading-relaxed max-w-xl">
+                Start with a diagnostic mock test to calibrate your speed efficiency, establish your All-Bengal rank, and unlock topic mastery analytics.
+              </p>
+            </div>
+
+            <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
+              <Link
+                href={recommendedMock ? `/exam/${recommendedMock.id}?mode=EXAM` : "/exams"}
+                className="inline-flex"
+              >
+                <button
+                  type="button"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-brand-primary-dark font-extrabold text-xs shadow-soft transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+                >
+                  <PlayCircle className="w-4 h-4 text-brand-primary" />
+                  <span>Start Recommended Starter Mock</span>
+                  <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                </button>
+              </Link>
+              <Link href="/exams" className="text-xs text-indigo-200 hover:text-white font-semibold text-center sm:text-left py-1">
+                Explore Full Catalog →
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Live Event Teaser Banner (If a live event is scheduled) ───────── */}
+      {upcomingLiveTest && (
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-rose-50 border-2 border-rose-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 border border-rose-200">
+              <Radio className="w-4 h-4 animate-pulse" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold text-rose-700 uppercase tracking-wide text-[10px] bg-rose-200/70 px-2 py-0.5 rounded-full">
+                  Upcoming Live Test
+                </span>
+                <span className="text-[11px] font-semibold text-emerald-700">100% Free Entry</span>
+              </div>
+              <p className="font-bold text-slate-900 truncate text-sm">
+                {upcomingLiveTest.title_en}
+              </p>
+            </div>
+          </div>
+
+          <Link href="/live-tests" className="shrink-0">
+            <button
+              type="button"
+              className="w-full sm:w-auto px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+            >
+              <span>View Live Arena</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </Link>
+        </div>
+      )}
 
       {/* ── Resume In-Progress Mock Card ───────────────────────────────────── */}
       {isLoggedIn && summary?.in_progress && (
@@ -151,7 +260,8 @@ export const DashboardView: React.FC = () => {
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-0.5 flex-1 min-w-0">
               <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1">
-                <PlayCircle className="w-3.5 h-3.5" /> Continue Active Test
+                <PlayCircle className="w-3.5 h-3.5" />
+                {summary.in_progress.attempt_mode === "PRACTICE" ? "Continue Practice Drill" : "Continue Active Test"}
               </span>
               <p className="text-sm font-bold text-slate-900 truncate">
                 {summary.in_progress.exam_title_en}
@@ -181,7 +291,9 @@ export const DashboardView: React.FC = () => {
               </span>
               <span className="flex items-center gap-1 text-amber-700 font-semibold">
                 <Timer className="w-3 h-3" />
-                {formatRemaining(summary.in_progress.expires_at)}
+                {summary.in_progress.attempt_mode === "PRACTICE" || !summary.in_progress.expires_at
+                  ? "Self-Paced Practice"
+                  : formatRemaining(summary.in_progress.expires_at)}
               </span>
             </div>
             <div className="w-full bg-amber-200/80 rounded-full h-1.5">
@@ -203,7 +315,7 @@ export const DashboardView: React.FC = () => {
         </div>
       )}
 
-      {/* ── Mock Test Credits Widget (Dynamic 20-Credit System) ──────────── */}
+      {/* ── Mock Test Credits Widget (Dynamic 25-Credit System) ──────────── */}
       {isLoggedIn && (
         <div className="bg-brand-surface-card border border-slate-200 rounded-app p-4 shadow-soft">
           <div className="flex items-center justify-between gap-3 mb-2.5">
@@ -217,9 +329,9 @@ export const DashboardView: React.FC = () => {
                 </span>
                 <span className="text-xs text-slate-600 font-medium">
                   <strong className="text-slate-900 text-sm font-black">
-                    {Number(summary?.mock_credits ?? 20)}
+                    {Number(summary?.mock_credits ?? siteConfig.pricing.free.freeTests)}
                   </strong>{" "}
-                  / 20 Mocks Left
+                  / {siteConfig.pricing.free.freeTests} Mocks Left
                 </span>
               </div>
             </div>
@@ -239,7 +351,12 @@ export const DashboardView: React.FC = () => {
               style={{
                 width: `${Math.min(
                   100,
-                  Math.max(5, (Number(summary?.mock_credits ?? 20) / 20) * 100)
+                  Math.max(
+                    5,
+                    (Number(summary?.mock_credits ?? siteConfig.pricing.free.freeTests) /
+                      siteConfig.pricing.free.freeTests) *
+                      100
+                  )
                 )}%`,
               }}
             />
@@ -247,7 +364,14 @@ export const DashboardView: React.FC = () => {
 
           <div className="flex items-center justify-between text-[11px] text-slate-400 font-medium mt-1.5">
             <span>1 Test = 1 Credit</span>
-            <span>{Math.max(0, 20 - Number(summary?.mock_credits ?? 20))} Used</span>
+            <span>
+              {Math.max(
+                0,
+                siteConfig.pricing.free.freeTests -
+                  Number(summary?.mock_credits ?? siteConfig.pricing.free.freeTests)
+              )}{" "}
+              Used
+            </span>
           </div>
         </div>
       )}
@@ -379,27 +503,54 @@ export const DashboardView: React.FC = () => {
         </div>
       )}
 
-      {/* ── Topic-wise Practice Banner ───────────────────────────────────────── */}
-      <div className="bg-slate-900 rounded-2xl p-4 text-white flex items-center justify-between shadow-xs">
-        <div className="space-y-1">
-          <span className="text-amber-400 text-xs font-bold uppercase tracking-wider flex items-center">
-            <Sparkles className="w-3 h-3 mr-1" /> Quick Practice
-          </span>
-          <h3 className="text-sm font-bold">Topic-Wise Tests</h3>
-          <p className="text-xs text-slate-400">
-            Math, English, Reasoning &amp; General Studies
-          </p>
+      {/* ── High-Converting 25 Free Mock Tests CTA Banner (or Live Arena for Aspirants) ── */}
+      {!isLoggedIn ? (
+        <div className="bg-gradient-to-r from-brand-primary via-indigo-600 to-indigo-800 rounded-2xl p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-soft border border-indigo-400/30">
+          <div className="space-y-1.5 max-w-lg">
+            <span className="text-amber-300 text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+              <Gift className="w-3.5 h-3.5" /> Launch Offer · 100% Free
+            </span>
+            <h3 className="text-base sm:text-lg font-black tracking-tight leading-snug">
+              Start Your WBPSC &amp; WBCS Prep — Get 25 Free Mock Tests on Sign Up
+            </h3>
+            <p className="text-xs text-indigo-100 font-normal leading-relaxed">
+              Instant access to official TCS-iON pattern full mocks, instant solutions, and All-Bengal rank prediction. No credit card required.
+            </p>
+          </div>
+          <Link href="/signup" className="shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full sm:w-auto text-xs font-black bg-white hover:bg-slate-100 text-brand-primary min-h-[44px] px-5 py-2.5 rounded-xl shadow-soft whitespace-nowrap cursor-pointer active:scale-[0.98]"
+            >
+              Claim 25 Free Mocks →
+            </Button>
+          </Link>
         </div>
-        <Link href="/exams?type=TOPIC_PRACTICE">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="text-xs font-bold whitespace-nowrap min-h-[44px]"
-          >
-            Practice
-          </Button>
-        </Link>
-      </div>
+      ) : (
+        <div className="bg-slate-900 rounded-2xl p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-soft border border-slate-800">
+          <div className="space-y-1.5 max-w-lg">
+            <span className="text-rose-400 text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5 animate-pulse" /> Live Competition
+            </span>
+            <h3 className="text-base sm:text-lg font-black tracking-tight leading-snug">
+              All-Bengal Live Mock Arena
+            </h3>
+            <p className="text-xs text-slate-400 font-normal leading-relaxed">
+              Compete with thousands of West Bengal aspirants under real exam pressure with live leaderboards and percentile analysis.
+            </p>
+          </div>
+          <Link href="/live-tests" className="shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full sm:w-auto text-xs font-black bg-rose-600 hover:bg-rose-700 text-white min-h-[44px] px-5 py-2.5 rounded-xl shadow-soft whitespace-nowrap cursor-pointer active:scale-[0.98]"
+            >
+              Enter Live Arena →
+            </Button>
+          </Link>
+        </div>
+      )}
     </div>
   );
 };

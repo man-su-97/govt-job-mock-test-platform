@@ -9,6 +9,8 @@ import {
   Search,
   Filter,
   Check,
+  Sparkles,
+  Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -21,6 +23,8 @@ interface QuestionPreviewTableProps {
   onBulkDelete?: (indices: number[]) => void;
   onBulkSetDifficulty?: (indices: number[], difficulty: "EASY" | "MEDIUM" | "HARD") => void;
   onClearAll?: () => void;
+  onAddQuestion?: () => void;
+  onImportPdf?: () => void;
 }
 
 export function QuestionPreviewTable({
@@ -30,11 +34,13 @@ export function QuestionPreviewTable({
   onBulkDelete,
   onBulkSetDifficulty,
   onClearAll,
+  onAddQuestion,
+  onImportPdf,
 }: QuestionPreviewTableProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterDifficulty, setFilterDifficulty] = useState<string>("ALL");
   const [filterBilingual, setFilterBilingual] = useState<
-    "ALL" | "COMPLETE" | "MISSING_BN" | "MISSING_EN"
+    "ALL" | "COMPLETE" | "MISSING_BN" | "MISSING_EN" | "NEEDS_REVIEW"
   >("ALL");
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
 
@@ -86,12 +92,15 @@ export function QuestionPreviewTable({
         if (isFullyBilingual || (hasAnyBn && !hasAnyEn)) return false;
       } else if (filterBilingual === "MISSING_EN") {
         if (isFullyBilingual || (hasAnyEn && !hasAnyBn)) return false;
+      } else if (filterBilingual === "NEEDS_REVIEW") {
+        if (!q.needs_review) return false;
       }
 
       return true;
     });
 
   const totalQuestions = questions.length;
+  const needsReviewCount = questions.filter((q) => q.needs_review).length;
   const completeBilingualCount = questions.filter(
     (q) =>
       Boolean(q.statement_en?.trim()) &&
@@ -124,24 +133,24 @@ export function QuestionPreviewTable({
 
   return (
     <div className="space-y-3">
-      {/* Table Header Bar & Filter Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white p-3.5 rounded-xl border border-slate-800 shadow-sm">
+      {/* Table Header Bar & Filter Controls: Crisp Light-Slate Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 text-slate-800 p-3.5 rounded-xl border border-slate-200 shadow-2xs">
         <div className="flex items-center space-x-2.5">
-          <span className="text-xs font-black tracking-wide text-white uppercase">
+          <span className="text-xs font-black tracking-wide text-slate-900 uppercase">
             Questions Preview ({questions.length})
           </span>
           {isAllBilingual ? (
-            <span className="text-[11px] bg-emerald-700 text-white px-2.5 py-0.5 rounded-full font-black shadow-xs flex items-center gap-1">
+            <span className="text-[11px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-0.5 rounded-full font-black shadow-2xs flex items-center gap-1">
               ✓ {completeBilingualCount}/{totalQuestions} Bilingual Complete
             </span>
           ) : (
-            <span className="text-[11px] bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-0.5 rounded-full font-black shadow-xs">
+            <span className="text-[11px] bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-0.5 rounded-full font-black shadow-2xs">
               {completeBilingualCount}/{totalQuestions} Bilingual
             </span>
           )}
         </div>
 
-        {/* Filter and Search Inputs with High-Contrast Styles */}
+        {/* Filter and Search Inputs */}
         <div className="flex items-center space-x-2 text-xs">
           {/* Search Input */}
           <div className="relative">
@@ -151,7 +160,7 @@ export function QuestionPreviewTable({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search statements or #..."
-              className="pl-8 pr-2.5 py-1.5 text-xs border border-slate-700 rounded-lg bg-slate-800 text-white placeholder:text-slate-400 w-44 sm:w-56 focus:ring-2 focus:ring-amber-400 focus:outline-none font-medium"
+              className="pl-8 pr-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 placeholder:text-slate-400 w-44 sm:w-56 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden font-medium"
             />
           </div>
 
@@ -159,7 +168,7 @@ export function QuestionPreviewTable({
           <select
             value={filterDifficulty}
             onChange={(e) => setFilterDifficulty(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-bold border border-slate-700 rounded-lg bg-slate-800 text-white focus:ring-2 focus:ring-amber-400 focus:outline-none"
+            className="px-2.5 py-1.5 text-xs font-bold border border-slate-300 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
           >
             <option value="ALL">All Difficulties</option>
             <option value="EASY">Easy</option>
@@ -171,19 +180,22 @@ export function QuestionPreviewTable({
           <select
             value={filterBilingual}
             onChange={(e) => setFilterBilingual(e.target.value as any)}
-            className="px-2.5 py-1.5 text-xs font-bold border border-slate-700 rounded-lg bg-slate-800 text-white focus:ring-2 focus:ring-amber-400 focus:outline-none"
+            className="px-2.5 py-1.5 text-xs font-bold border border-slate-300 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-hidden"
           >
             <option value="ALL">All Locales</option>
             <option value="COMPLETE">Bilingual Complete (EN + BN)</option>
             <option value="MISSING_BN">Missing Bengali ⚠️</option>
             <option value="MISSING_EN">Missing English ⚠️</option>
+            {needsReviewCount > 0 && (
+              <option value="NEEDS_REVIEW">⚠️ Needs Review ({needsReviewCount})</option>
+            )}
           </select>
 
           {onClearAll && questions.length > 0 && (
             <button
               type="button"
               onClick={onClearAll}
-              className="text-xs font-bold text-rose-300 hover:text-white hover:bg-rose-600 border border-rose-500 px-2.5 py-1.5 rounded-lg transition-colors"
+              className="text-xs font-bold text-rose-700 hover:text-white hover:bg-rose-600 border border-rose-300 bg-white px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
             >
               Clear All
             </button>
@@ -255,47 +267,47 @@ export function QuestionPreviewTable({
       )}
 
       {/* Spreadsheet Preview Grid Container with Horizontal Scroll & Sticky Columns */}
-      <div className="w-full overflow-x-auto rounded-xl border-2 border-slate-300 shadow-sm bg-white">
+      <div className="w-full overflow-x-auto rounded-xl border border-slate-200 shadow-2xs bg-white">
         <table className="w-full text-left text-xs border-collapse">
-          {/* Table Head: High Contrast Accessible Crisp bg-slate-900 text-white */}
-          <thead className="bg-slate-900 text-white font-bold uppercase text-[11px] tracking-wider border-b-2 border-slate-800 select-none">
+          {/* Table Head: Crisp Light-Slate Header */}
+          <thead className="bg-slate-100 text-slate-800 font-bold uppercase text-[11px] tracking-wider border-b border-slate-200 select-none">
             <tr>
               {/* Checkbox Column */}
-              <th className="p-3 w-10 text-center sticky left-0 bg-slate-900 z-30 border-r border-slate-800">
+              <th className="p-3 w-10 text-center sticky left-0 bg-slate-100 z-30 border-r border-slate-200">
                 <input
                   type="checkbox"
                   checked={isAllFilteredSelected}
                   onChange={handleToggleSelectAll}
                   aria-label="Select all questions"
-                  className="w-4 h-4 rounded text-blue-600 border-slate-600 bg-slate-800 focus:ring-blue-500 cursor-pointer"
+                  className="w-4 h-4 rounded text-blue-600 border-slate-300 bg-white focus:ring-blue-500 cursor-pointer"
                 />
               </th>
 
               {/* Sticky Left Index Column */}
-              <th className="p-3 w-12 text-center sticky left-10 bg-slate-900 text-amber-400 font-bold z-20 border-r border-slate-800">
+              <th className="p-3 w-12 text-center sticky left-10 bg-slate-100 text-indigo-700 font-bold z-20 border-r border-slate-200">
                 #
               </th>
 
-              {/* Question Statement Columns: strict min-w-[220px] and crisp text-white */}
-              <th className="p-3 min-w-[220px] max-w-xs text-white font-medium">
+              {/* Question Statement Columns */}
+              <th className="p-3 min-w-[220px] max-w-xs text-slate-700 font-bold">
                 Statement (English)
               </th>
-              <th className="p-3 min-w-[220px] max-w-xs font-bengali text-white font-medium">
+              <th className="p-3 min-w-[220px] max-w-xs font-bengali text-slate-700 font-bold">
                 প্রশ্ন বিবরণী (বাংলা)
               </th>
 
-              {/* Option Columns: strict min-w-[150px] and crisp text-white */}
-              <th className="p-3 min-w-[150px] max-w-[200px] text-white font-medium">Option A</th>
-              <th className="p-3 min-w-[150px] max-w-[200px] text-white font-medium">Option B</th>
-              <th className="p-3 min-w-[150px] max-w-[200px] text-white font-medium">Option C</th>
-              <th className="p-3 min-w-[150px] max-w-[200px] text-white font-medium">Option D</th>
+              {/* Option Columns */}
+              <th className="p-3 min-w-[150px] max-w-[200px] text-slate-700 font-bold">Option A</th>
+              <th className="p-3 min-w-[150px] max-w-[200px] text-slate-700 font-bold">Option B</th>
+              <th className="p-3 min-w-[150px] max-w-[200px] text-slate-700 font-bold">Option C</th>
+              <th className="p-3 min-w-[150px] max-w-[200px] text-slate-700 font-bold">Option D</th>
 
               {/* Correct Key & Difficulty */}
-              <th className="p-3 w-28 text-center text-white font-medium">Correct Key</th>
-              <th className="p-3 w-24 text-center text-white font-medium">Difficulty</th>
+              <th className="p-3 w-28 text-center text-slate-700 font-bold">Correct Key</th>
+              <th className="p-3 w-24 text-center text-slate-700 font-bold">Difficulty</th>
 
               {/* Sticky Right Action Column */}
-              <th className="p-3 w-28 text-center sticky right-0 bg-slate-900 text-white font-bold z-20 border-l border-slate-800 shadow-[-6px_0_10px_-2px_rgba(0,0,0,0.25)]">
+              <th className="p-3 w-28 text-center sticky right-0 bg-slate-100 text-slate-800 font-bold z-20 border-l border-slate-200 shadow-[-6px_0_10px_-2px_rgba(0,0,0,0.06)]">
                 Actions
               </th>
             </tr>
@@ -306,13 +318,39 @@ export function QuestionPreviewTable({
             {filteredQuestions.length === 0 ? (
               <tr>
                 <td colSpan={11} className="p-10 text-center text-slate-600">
-                  <div className="max-w-xs mx-auto space-y-2">
-                    <p className="font-extrabold text-base text-slate-900">No questions found</p>
+                  <div className="max-w-sm mx-auto space-y-3">
+                    <p className="font-extrabold text-base text-slate-900">
+                      {questions.length === 0 ? "No questions staged yet" : "No matching questions"}
+                    </p>
                     <p className="text-xs text-slate-500 font-medium">
                       {questions.length === 0
-                        ? "Upload a CSV/Excel sheet, use AI PDF ingestion, or click 'Add Question Manually' to begin."
+                        ? "Upload a CSV/Excel sheet, use AI PDF ingestion, or add questions manually to get started."
                         : "No questions match your current search or filter criteria."}
                     </p>
+                    {questions.length === 0 && (onImportPdf || onAddQuestion) && (
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                        {onImportPdf && (
+                          <button
+                            type="button"
+                            onClick={onImportPdf}
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl flex items-center space-x-1.5 transition-colors cursor-pointer shadow-xs"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                            <span>Import via AI PDF</span>
+                          </button>
+                        )}
+                        {onAddQuestion && (
+                          <button
+                            type="button"
+                            onClick={onAddQuestion}
+                            className="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold text-xs px-3.5 py-2 rounded-xl flex items-center space-x-1.5 transition-colors cursor-pointer shadow-xs"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-slate-600" />
+                            <span>Add Question Manually</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -367,6 +405,15 @@ export function QuestionPreviewTable({
                               title="Step-by-step AI Solution generated"
                             >
                               AI Solved
+                            </span>
+                          )}
+                          {q.needs_review && (
+                            <span
+                              className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-900 border border-amber-300"
+                              title="Flagged: Answer key is ambiguous or requires review"
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5 text-amber-600" />
+                              Review
                             </span>
                           )}
                         </div>
@@ -633,16 +680,18 @@ export function QuestionPreviewTable({
         </table>
       </div>
 
-      {/* Table Footer Summary */}
-      <div className="flex items-center justify-between text-xs font-bold text-slate-700 px-1">
-        <span>
-          Showing {filteredQuestions.length} of {questions.length} questions
-        </span>
-        <span className="hidden sm:inline text-slate-600">
-          Tip: Horizontal scroll or trackpad lets you review all 8 options. Click{" "}
-          <strong className="text-blue-700 underline font-black">Edit</strong> to open full bilingual focus mode.
-        </span>
-      </div>
+      {/* Table Footer Summary: Only show tips when questions exist */}
+      {questions.length > 0 && (
+        <div className="flex items-center justify-between text-xs font-bold text-slate-700 px-1">
+          <span>
+            Showing {filteredQuestions.length} of {questions.length} questions
+          </span>
+          <span className="hidden sm:inline text-slate-600">
+            Tip: Horizontal scroll or trackpad lets you review all 8 options. Click{" "}
+            <strong className="text-blue-700 underline font-black">Edit</strong> to open full bilingual focus mode.
+          </span>
+        </div>
+      )}
     </div>
   );
 }

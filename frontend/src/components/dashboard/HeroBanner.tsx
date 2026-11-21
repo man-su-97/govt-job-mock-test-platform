@@ -44,7 +44,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           {/* Fluid H1: 32px (mobile) to 48px (desktop), 1.12 line-height, -0.02em tracking */}
           <h1 className="text-[clamp(2rem,calc(1.5rem+2.5vw),3rem)] font-bold leading-[1.12] tracking-[-0.02em] text-white max-w-2xl">
             Master WBCS, WB Police &amp; PSC Exams
-            <span className="sr-only"> - West Bengal Mock Test Platform</span>
+            <span className="sr-only"> - ParikshaGrid</span>
           </h1>
 
           {/* Supporting Description: 15–16px, 400 weight, 1.5 line-height, 54ch width */}

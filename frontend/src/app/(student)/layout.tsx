@@ -7,8 +7,8 @@ export default function StudentLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen w-full max-w-3xl mx-auto bg-brand-surface-card border-x border-slate-200/90 shadow-soft flex flex-col relative">
-      <main className="flex-1 w-full max-w-3xl mx-auto pb-24 md:pb-28">
+    <div className="min-h-screen w-full max-w-3xl mx-auto bg-brand-surface-card border-x border-slate-200/90 shadow-soft flex flex-col relative pb-28">
+      <main className="flex-1 w-full max-w-3xl mx-auto pb-6 md:pb-8">
         {children}
       </main>
       <BottomNav />
