@@ -33,8 +33,16 @@ import {
   BarChart3,
   RefreshCw,
   User as UserIcon,
+  Edit3,
+  History as HistoryIcon,
+  Check,
+  Phone,
+  Mail,
+  Languages,
+  GraduationCap,
 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
+import { siteConfig } from "@/config/site";
 import {
   AdvancedStudentAnalytics,
   LeaderboardResponse,
@@ -43,6 +51,22 @@ import {
   UserProfile,
   StudentAnalytics,
 } from "@/types";
+
+interface WalletTransaction {
+  id: string;
+  amount: number;
+  balance_before: number;
+  balance_after: number;
+  transaction_type: string;
+  reference_id?: string | null;
+  description: string;
+  created_at: string;
+}
+
+interface WalletData {
+  current_balance: number;
+  transactions: WalletTransaction[];
+}
 
 export const StudentProfileView: React.FC = () => {
   const router = useRouter();
@@ -57,10 +81,21 @@ export const StudentProfileView: React.FC = () => {
   const [history, setHistory] = useState<TestHistoryItem[]>([]);
   const [mistakes, setMistakes] = useState<StudentMistakeItem[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null);
+  const [walletData, setWalletData] = useState<WalletData | null>(null);
 
   // UI state
-  const [activeTab, setActiveTab] = useState<"OVERVIEW" | "MISTAKES" | "LEADERBOARD">("OVERVIEW");
+  const [activeTab, setActiveTab] = useState<"OVERVIEW" | "MISTAKES" | "HISTORY" | "LEADERBOARD">("OVERVIEW");
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
+
+  // Edit Profile modal state
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editFullName, setEditFullName] = useState("");
+  const [editPhoneNumber, setEditPhoneNumber] = useState("");
+  const [editLanguage, setEditLanguage] = useState<"en" | "bn">("en");
+  const [editTargetExam, setEditTargetExam] = useState("WBPSC Clerkship & Miscellaneous");
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const loadData = async () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
@@ -75,18 +110,40 @@ export const StudentProfileView: React.FC = () => {
     setLoadError(null);
 
     try {
-      const [meRes, advRes, secRes, histRes, mistRes, lbRes] = await Promise.allSettled([
-        apiClient.getMe(),
+      // 1. First authenticate with getMe() to avoid cascading 401s if token is expired
+      const meData = await apiClient.getMe().catch((err) => {
+        console.warn("Auth check failed:", err);
+        return null;
+      });
+
+      if (!meData) {
+        apiClient.logout();
+        setIsLoggedIn(false);
+        setIsLoading(false);
+        return;
+      }
+
+      setUserProfile(meData);
+      setEditFullName(meData.full_name || "");
+      setEditPhoneNumber(meData.phone_number || "");
+      setEditLanguage((meData.preferred_language as "en" | "bn") || "en");
+
+      // Load target exam from local storage if previously chosen
+      if (typeof window !== "undefined") {
+        const savedExam = localStorage.getItem("parikshagrid_target_exam");
+        if (savedExam) setEditTargetExam(savedExam);
+      }
+
+      // 2. Fetch parallel analytics & telemetry safely
+      const [advRes, secRes, histRes, mistRes, lbRes, walletRes] = await Promise.allSettled([
         apiClient.getMyAdvancedAnalytics(),
         apiClient.getAnalytics(),
         apiClient.getMyHistory(),
         apiClient.getMyMistakes(),
         apiClient.getLeaderboard(),
+        apiClient.getWalletHistory(),
       ]);
 
-      if (meRes.status === "fulfilled" && meRes.value) {
-        setUserProfile(meRes.value);
-      }
       if (advRes.status === "fulfilled" && advRes.value) {
         setAnalytics(advRes.value);
       }
@@ -101,6 +158,9 @@ export const StudentProfileView: React.FC = () => {
       }
       if (lbRes.status === "fulfilled" && lbRes.value) {
         setLeaderboard(lbRes.value);
+      }
+      if (walletRes.status === "fulfilled" && walletRes.value) {
+        setWalletData(walletRes.value);
       }
     } catch (err: any) {
       console.error("Failed to load student profile analytics:", err);
@@ -121,15 +181,48 @@ export const StudentProfileView: React.FC = () => {
     router.push("/login");
   };
 
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingProfile(true);
+    setSaveError(null);
+    setSaveSuccess(false);
+
+    try {
+      const updated = await apiClient.updateProfile({
+        full_name: editFullName.trim(),
+        phone_number: editPhoneNumber.trim() || undefined,
+        preferred_language: editLanguage,
+      });
+
+      setUserProfile((prev) => (prev ? { ...prev, ...updated } : updated));
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem("parikshagrid_target_exam", editTargetExam);
+      }
+
+      setSaveSuccess(true);
+      setTimeout(() => {
+        setIsEditModalOpen(false);
+        setSaveSuccess(false);
+      }, 1200);
+    } catch (err: any) {
+      setSaveError(err.message || "Failed to update profile. Please try again.");
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
   // Safe metrics calculations
-  const mockCredits = Number(analytics?.mock_credits ?? userProfile?.mock_credits ?? 20);
-  const totalCredits = Number(analytics?.total_credits ?? 20);
+  const mockCredits = Number(
+    walletData?.current_balance ?? analytics?.mock_credits ?? userProfile?.mock_credits ?? siteConfig.pricing.free.freeTests
+  );
+  const totalCredits = Number(analytics?.total_credits ?? siteConfig.pricing.free.freeTests);
   const overallAccuracy = Number(analytics?.overall_accuracy ?? sectionAnalytics?.overall_accuracy ?? 0);
   const avgSpeed = Number(analytics?.speed?.avg_seconds_per_question ?? 42);
   const testsCompleted = Number(
     analytics?.total_tests_completed ?? sectionAnalytics?.total_tests_completed ?? history.length ?? 0
   );
-  const totalMocksAvailable = 25;
+  const totalMocksAvailable = siteConfig.pricing.free.freeTests;
   const totalAttempted = Number(
     analytics?.speed?.total_questions_attempted ?? sectionAnalytics?.total_questions_attempted ?? 0
   );
@@ -317,7 +410,7 @@ export const StudentProfileView: React.FC = () => {
       list.push({
         type: "action",
         title: "Calibrate Your Baseline",
-        description: "Take your first official mock test using your 20 free credits to unlock personalized topic mastery diagnostics.",
+        description: `Take your first official mock test using your ${siteConfig.pricing.free.freeTests} free credits to unlock personalized topic mastery diagnostics.`,
         badgeText: "Getting Started",
       });
     }
@@ -333,6 +426,7 @@ export const StudentProfileView: React.FC = () => {
     return history.slice(0, 5).map((h) => ({
       attempt_id: h.attempt_id,
       exam_title: h.exam_title_en,
+      exam_title_bn: h.exam_title_bn,
       date: h.submitted_at
         ? new Date(h.submitted_at).toLocaleDateString("en-IN", {
             day: "numeric",
@@ -351,18 +445,21 @@ export const StudentProfileView: React.FC = () => {
   // ── Unauthenticated State ────────────────────────────────────────────────
   if (!isLoading && !isLoggedIn) {
     return (
-      <div className="bg-brand-surface-base min-h-screen flex items-center justify-center p-4">
+      <div className="bg-brand-surface-base min-h-[calc(100vh-80px)] flex items-center justify-center p-4">
         <div className="bg-white rounded-app shadow-soft max-w-md w-full p-8 text-center space-y-6 border border-slate-100">
           <div className="w-16 h-16 bg-brand-primary-light text-brand-primary rounded-2xl mx-auto flex items-center justify-center shadow-xs">
             <Coins className="w-8 h-8" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-brand-primary bg-brand-primary-light/60 rounded-full border border-brand-primary/20">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{siteConfig.name} • {siteConfig.nameBn}</span>
+            </span>
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight pt-1">
               Aspirant Student Profile
             </h1>
             <p className="text-sm text-slate-500 leading-relaxed">
-              Sign in to access your <strong>20 Free Mock Credits</strong>, track topic mastery, speed
-              efficiency, and review verified step-by-step solutions.
+              Sign in to access your <strong>{siteConfig.pricing.free.freeTests} Free Mock Credits</strong>, track topic mastery, speed efficiency, and review verified step-by-step solutions.
             </p>
           </div>
           <div className="space-y-3 pt-2">
@@ -371,9 +468,9 @@ export const StudentProfileView: React.FC = () => {
                 Sign In to Your Account
               </button>
             </Link>
-            <Link href="/signup?redirect=/profile" className="block">
+            <Link href="/register?redirect=/profile" className="block">
               <button className="w-full py-3.5 px-4 bg-brand-surface-base hover:bg-slate-100 text-slate-800 font-bold rounded-xl border border-slate-200 transition-all text-sm cursor-pointer">
-                Create Free Account (20 Credits)
+                Create Free Account ({siteConfig.pricing.free.freeTests} Free Mocks)
               </button>
             </Link>
           </div>
@@ -434,7 +531,7 @@ export const StudentProfileView: React.FC = () => {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-primary bg-brand-primary-light/70 border border-brand-primary/20 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                     <Shield className="w-3 h-3 text-brand-primary" />
-                    WB Aspirant
+                    {siteConfig.name} Aspirant
                   </span>
 
                   {leaderboard?.my_rank ? (
@@ -448,19 +545,39 @@ export const StudentProfileView: React.FC = () => {
                       Rank Pending Mock
                     </span>
                   )}
+
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2.5 py-0.5 rounded-full">
+                    <Languages className="w-3 h-3 text-indigo-600" />
+                    {userProfile?.preferred_language === "bn" ? "বাংলা" : "English"}
+                  </span>
                 </div>
 
                 <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-slate-900 tracking-tight leading-tight truncate">
                   {userProfile?.full_name || "Aspirant"}
                 </h1>
 
-                <p className="text-xs sm:text-sm text-slate-500 font-medium truncate">
-                  {userProfile?.email}
-                </p>
+                <div className="flex items-center gap-3 text-xs text-slate-500 font-medium flex-wrap">
+                  <span className="flex items-center gap-1">
+                    <Mail className="w-3.5 h-3.5 text-slate-400" />
+                    {userProfile?.email}
+                  </span>
+                  {userProfile?.phone_number && (
+                    <>
+                      <span>•</span>
+                      <span className="flex items-center gap-1">
+                        <Phone className="w-3.5 h-3.5 text-slate-400" />
+                        +91 {userProfile.phone_number}
+                      </span>
+                    </>
+                  )}
+                </div>
 
-                {/* Account Details & Profile Completion */}
-                <div className="flex items-center gap-3 text-xs text-slate-400 font-medium pt-1">
-                  <span>General 2025 Aspirant Batch</span>
+                {/* Target Exam & Profile Completion */}
+                <div className="flex items-center gap-3 text-xs text-slate-400 font-medium pt-1 flex-wrap">
+                  <span className="flex items-center gap-1 text-slate-600 font-semibold">
+                    <GraduationCap className="w-3.5 h-3.5 text-brand-primary" />
+                    {editTargetExam}
+                  </span>
                   <span>•</span>
                   <div className="flex items-center gap-1.5" title={`Profile ${profileCompletion}% Complete`}>
                     <span className="text-slate-500 font-semibold">{profileCompletion}% Complete</span>
@@ -476,7 +593,16 @@ export const StudentProfileView: React.FC = () => {
             </div>
 
             {/* Header Right Actions */}
-            <div className="flex items-center gap-3 self-stretch sm:self-auto justify-end pt-3 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+            <div className="flex items-center gap-2.5 self-stretch sm:self-auto justify-end pt-3 sm:pt-0 border-t sm:border-t-0 border-slate-100 flex-wrap">
+              <button
+                onClick={() => setIsEditModalOpen(true)}
+                className="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 border border-slate-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                title="Edit Full Name, Phone, and Preferences"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-slate-600" />
+                <span>Edit Profile</span>
+              </button>
+
               <button
                 onClick={() => setIsUpgradeModalOpen(true)}
                 className="px-4 py-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-900 border border-amber-300/60 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
@@ -525,7 +651,7 @@ export const StudentProfileView: React.FC = () => {
                 Every Mock. Every Mistake. Every Improvement.
               </h2>
               <p className="text-sm sm:text-base font-normal leading-relaxed text-slate-300 max-w-[56ch]">
-                Track your progress, understand your strengths and build your path towards success. Real-time calibration across state-level benchmarks.
+                Track your progress, understand your strengths, and build your path towards success. Real-time calibration across state-level benchmarks.
               </p>
             </div>
 
@@ -561,6 +687,7 @@ export const StudentProfileView: React.FC = () => {
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4 pt-1">
               <button
                 onClick={() => {
+                  setActiveTab("OVERVIEW");
                   const target = document.getElementById("topic-mastery-section");
                   target?.scrollIntoView({ behavior: "smooth" });
                 }}
@@ -748,7 +875,7 @@ export const StudentProfileView: React.FC = () => {
                     onClick={() => setIsUpgradeModalOpen(true)}
                     className="text-xs font-bold text-brand-primary hover:underline cursor-pointer"
                   >
-                    Get More
+                    View Wallet
                   </button>
                 </div>
                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mt-2">
@@ -758,7 +885,9 @@ export const StudentProfileView: React.FC = () => {
                   />
                 </div>
               </div>
-              <p className="text-[11px] text-slate-400 font-medium">{totalCredits - mockCredits} used • 1 test = 1 credit</p>
+              <p className="text-[11px] text-slate-400 font-medium">
+                {Math.max(0, totalCredits - mockCredits)} used • 1 test = 1 credit
+              </p>
             </div>
           </div>
         </section>
@@ -788,6 +917,18 @@ export const StudentProfileView: React.FC = () => {
             >
               <XCircle className="w-4 h-4 text-rose-500" />
               <span>Mistakes Notebook ({mistakes.length})</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab("HISTORY")}
+              className={`flex items-center gap-2 px-5 py-2.5 rounded-full font-bold text-xs sm:text-sm shrink-0 whitespace-nowrap transition-colors min-h-[44px] cursor-pointer ${
+                activeTab === "HISTORY"
+                  ? "bg-brand-primary text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              }`}
+            >
+              <HistoryIcon className="w-4 h-4 text-indigo-500" />
+              <span>Test History ({history.length})</span>
             </button>
 
             <button
@@ -994,7 +1135,7 @@ export const StudentProfileView: React.FC = () => {
                   <div className="p-8 text-center text-slate-500 bg-slate-50 rounded-2xl space-y-2 border border-slate-100">
                     <p className="font-bold text-sm text-slate-700">No mock tests attempted yet</p>
                     <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                      Start your first official drill using your 20 free credits to generate your performance trends and state percentile.
+                      Start your first official drill using your {siteConfig.pricing.free.freeTests} free credits to generate your performance trends and state percentile.
                     </p>
                     <div className="pt-2">
                       <Link href="/exams">
@@ -1267,6 +1408,13 @@ export const StudentProfileView: React.FC = () => {
                 <p className="text-xs text-slate-400 max-w-sm mx-auto">
                   Questions answered incorrectly in official mocks automatically log here with complete derivations.
                 </p>
+                <div className="pt-2">
+                  <Link href="/exams">
+                    <button className="px-5 py-2.5 bg-brand-primary hover:bg-brand-primary-dark text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer">
+                      Practice Mock Tests
+                    </button>
+                  </Link>
+                </div>
               </div>
             ) : (
               <div className="space-y-4">
@@ -1318,7 +1466,126 @@ export const StudentProfileView: React.FC = () => {
           </div>
         )}
 
-        {/* ── TAB 3: LEADERBOARD ──────────────────────────────────────────── */}
+        {/* ── TAB 3: TEST HISTORY (CHRONOLOGICAL SCORECARDS) ─────────────── */}
+        {activeTab === "HISTORY" && (
+          <div className="bg-white rounded-app shadow-soft p-6 sm:p-8 border border-slate-200/80 space-y-6 animate-in fade-in duration-200">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                  <HistoryIcon className="w-5 h-5 text-indigo-600" />
+                  <span>Exam Attempt History &amp; Scorecards</span>
+                </h2>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  Complete chronological history of your official mock tests and sectional drills
+                </p>
+              </div>
+              <span className="text-xs font-bold text-slate-500">
+                {history.length} Completed Attempts
+              </span>
+            </div>
+
+            {history.length === 0 ? (
+              <div className="p-12 text-center text-slate-500 bg-slate-50 rounded-2xl space-y-3 border border-slate-100">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                  <HistoryIcon className="w-6 h-6" />
+                </div>
+                <p className="font-bold text-slate-800 text-base">No Mock Tests Attempted Yet</p>
+                <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                  Your completed full-length tests and sectional drills will appear here with score breakdowns, percentiles, and verified step-by-step solution keys.
+                </p>
+                <div className="pt-2">
+                  <Link href="/exams">
+                    <button className="px-5 py-2.5 bg-brand-primary hover:bg-brand-primary-dark text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer">
+                      Browse Exam Catalog
+                    </button>
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {history.map((item, idx) => {
+                  const percentage =
+                    item.score !== null && item.total_marks > 0
+                      ? Math.round((item.score / item.total_marks) * 100)
+                      : 0;
+                  const isHigh = percentage >= 70;
+                  const isMedium = percentage >= 50 && percentage < 70;
+
+                  return (
+                    <div
+                      key={item.attempt_id || idx}
+                      className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50/80 px-2 rounded-xl transition-colors"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md uppercase">
+                            {item.status || "MOCK EXAM"}
+                          </span>
+                          <span className="text-xs text-slate-400 font-medium">
+                            {item.submitted_at
+                              ? new Date(item.submitted_at).toLocaleDateString("en-IN", {
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : "Recently Completed"}
+                          </span>
+                        </div>
+
+                        <h3 className="font-bold text-slate-900 text-base leading-snug">
+                          {item.exam_title_en}
+                        </h3>
+                        {item.exam_title_bn && (
+                          <p className="text-xs font-bengali text-slate-500">
+                            {item.exam_title_bn}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between md:justify-end gap-4 shrink-0 pt-2 md:pt-0 border-t md:border-0 border-slate-100">
+                        <div className="text-left md:text-right">
+                          <span className="font-black text-slate-900 text-base block">
+                            {item.score ?? 0} / {item.total_marks}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-400 block">
+                            {percentage}% Aggregate
+                          </span>
+                        </div>
+
+                        {/* Status Badge */}
+                        {isHigh ? (
+                          <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap">
+                            Excellent (≥70%)
+                          </span>
+                        ) : isMedium ? (
+                          <span className="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap">
+                            Good (50-69%)
+                          </span>
+                        ) : (
+                          <span className="bg-rose-50 text-rose-700 border border-rose-200 px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap">
+                            Needs Review (&lt;50%)
+                          </span>
+                        )}
+
+                        <Link
+                          href={`/exam/${item.attempt_id}/result`}
+                          className="px-3.5 py-2 bg-brand-surface-base hover:bg-brand-primary-light text-brand-primary border border-slate-200 hover:border-brand-primary/30 text-xs font-bold rounded-xl transition-all inline-flex items-center gap-1.5 shadow-2xs"
+                        >
+                          <span>Scorecard</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── TAB 4: LEADERBOARD ──────────────────────────────────────────── */}
         {activeTab === "LEADERBOARD" && (
           <div className="bg-white rounded-app shadow-soft p-6 sm:p-8 border border-slate-200/80 space-y-6 animate-in fade-in duration-200">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-4">
@@ -1392,21 +1659,170 @@ export const StudentProfileView: React.FC = () => {
 
       </div>
 
-      {/* ── Credit Upgrade Modal ────────────────────────────────────────── */}
-      {isUpgradeModalOpen && (
+      {/* ── EDIT PROFILE MODAL ───────────────────────────────────────────── */}
+      {isEditModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-app max-w-md w-full p-6 shadow-soft border border-slate-100 space-y-5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-brand-primary-light text-brand-primary flex items-center justify-center">
+                  <UserIcon className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Edit Aspirant Profile
+                  </h3>
+                  <p className="text-xs text-slate-400 font-medium">
+                    Update personal details &amp; exam preferences
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsEditModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {saveSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-center gap-2">
+                <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Profile updated successfully!</span>
+              </div>
+            )}
+
+            {saveError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{saveError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveProfile} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  placeholder="e.g. Subhasish Roy"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary transition-all"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Phone Number
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-2.5 text-xs font-bold text-slate-400">
+                    +91
+                  </span>
+                  <input
+                    type="tel"
+                    value={editPhoneNumber}
+                    onChange={(e) => setEditPhoneNumber(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                    placeholder="10-digit mobile number"
+                    className="w-full pl-12 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary transition-all"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">Used for exam admit card updates and OTP alerts.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Preferred Language / ভাষা
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditLanguage("en")}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      editLanguage === "en"
+                        ? "bg-brand-primary text-white border-brand-primary shadow-xs"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditLanguage("bn")}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold font-bengali transition-all cursor-pointer ${
+                      editLanguage === "bn"
+                        ? "bg-brand-primary text-white border-brand-primary shadow-xs"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    বাংলা (Bengali)
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Primary Target Exam
+                </label>
+                <select
+                  value={editTargetExam}
+                  onChange={(e) => setEditTargetExam(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary transition-all cursor-pointer"
+                >
+                  <option value="WBPSC Clerkship & Miscellaneous">WBPSC Clerkship &amp; Miscellaneous</option>
+                  <option value="WBCS Executive (Prelims & Mains)">WBCS Executive (Prelims &amp; Mains)</option>
+                  <option value="WB Police Constable & SI">WB Police Constable &amp; SI (WBPRB)</option>
+                  <option value="WBPSC Food SI">WBPSC Food SI (Sub-Inspector)</option>
+                  <option value="General WBPSC Exams">General WBPSC State Services</option>
+                </select>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsEditModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingProfile}
+                  className="px-5 py-2.5 bg-brand-primary hover:bg-brand-primary-dark disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-soft transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  {isSavingProfile ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Changes</span>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Credit Upgrade & Wallet Ledger Modal ────────────────────────── */}
+      {isUpgradeModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-app max-w-md w-full p-6 shadow-soft border border-slate-100 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
                   <Coins className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900">
-                    Mock Test Credits
+                    Mock Test Credits &amp; Wallet
                   </h3>
                   <p className="text-xs text-slate-400 font-medium">
-                    20 Free Mocks Allotted on Registration
+                    {siteConfig.name} • {siteConfig.pricing.free.freeTests} Free Mocks Allotted on Registration
                   </p>
                 </div>
               </div>
@@ -1418,36 +1834,117 @@ export const StudentProfileView: React.FC = () => {
               </button>
             </div>
 
+            {/* Current Balance Card */}
             <div className="p-4 bg-amber-50 rounded-xl border border-amber-200/80 space-y-2 text-xs text-amber-900">
-              <div className="font-extrabold flex items-center justify-between text-sm text-amber-950">
-                <span>Current Balance:</span>
-                <span className="text-amber-800">{mockCredits} Credits</span>
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Current Plan</span>
+                <span className="text-[10px] font-extrabold bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full">
+                  Free Starter
+                </span>
+              </div>
+              <div className="font-extrabold flex items-center justify-between text-base text-amber-950">
+                <span>Available Balance:</span>
+                <span className="text-amber-800 font-black">{mockCredits} / {siteConfig.pricing.free.freeTests} Credits</span>
               </div>
               <p className="text-[11px] leading-relaxed text-amber-800">
-                Every registered aspirant receives 20 free official full-length mock tests.
+                Every registered aspirant receives {siteConfig.pricing.free.freeTests} free official mock tests.
                 Each mock test deduction is strictly protected by transactional pessimistic locking.
               </p>
             </div>
 
-            <div className="space-y-3">
+            {/* Wallet Transaction Ledger */}
+            <div className="space-y-2">
               <h4 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">
-                Upcoming Subscriptions (Coming Soon)
+                Recent Wallet Ledger
               </h4>
+              {walletData?.transactions && walletData.transactions.length > 0 ? (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden text-xs">
+                  {walletData.transactions.slice(0, 5).map((tx) => (
+                    <div key={tx.id} className="p-2.5 flex items-center justify-between hover:bg-slate-50">
+                      <div>
+                        <p className="font-bold text-slate-800 leading-snug">{tx.description || tx.transaction_type}</p>
+                        <p className="text-[10px] text-slate-400">
+                          {new Date(tx.created_at).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-black text-xs px-2 py-0.5 rounded-full ${
+                          tx.amount > 0
+                            ? "text-emerald-700 bg-emerald-50"
+                            : "text-rose-700 bg-rose-50"
+                        }`}
+                      >
+                        {tx.amount > 0 ? `+${tx.amount}` : tx.amount}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-center text-xs text-slate-500">
+                  <p className="font-semibold text-slate-700">Signup Bonus Credited</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {siteConfig.pricing.free.freeTests} free mock credits were credited to your account upon registration.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Upgrade Plans */}
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">
+                  Subscription Plans
+                </h4>
+                <Link
+                  href="/pricing"
+                  className="text-xs font-bold text-brand-primary hover:text-brand-primary-dark transition-colors"
+                >
+                  View All Plans →
+                </Link>
+              </div>
+
               <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-bold text-slate-900">Unlimited WBCS Annual Pass</p>
-                  <p className="text-[11px] text-slate-500">Unlimited mocks + instant verified solutions</p>
+                  <p className="text-xs font-bold text-slate-900">{siteConfig.pricing.monthly.name}</p>
+                  <p className="text-[11px] text-slate-500">Unlimited mocks across all WB exams</p>
                 </div>
-                <span className="text-xs font-extrabold text-brand-primary">₹299 / Year</span>
+                <span className="text-xs font-extrabold text-brand-primary">
+                  {siteConfig.pricing.monthly.priceFormatted} / Month
+                </span>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-brand-primary/30 bg-brand-primary/5 flex items-center justify-between">
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-bold text-slate-900">{siteConfig.pricing.annual.name}</p>
+                    <span className="text-[9px] font-black bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-md">Save ₹200</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">12 months unlimited access · Effective ₹33/mo</p>
+                </div>
+                <span className="text-xs font-extrabold text-brand-primary">
+                  {siteConfig.pricing.annual.priceFormatted} / Year
+                </span>
               </div>
             </div>
 
-            <button
-              onClick={() => setIsUpgradeModalOpen(false)}
-              className="w-full py-3 bg-brand-primary hover:bg-brand-primary-dark text-white text-xs font-bold rounded-xl shadow-soft transition-all cursor-pointer"
-            >
-              Continue Practicing
-            </button>
+            <div className="space-y-2 pt-2">
+              <Link href="/pricing" className="block">
+                <button className="w-full py-3 bg-brand-primary hover:bg-brand-primary-dark text-white text-xs font-bold rounded-xl shadow-soft transition-all cursor-pointer">
+                  Upgrade on Pricing Page
+                </button>
+              </Link>
+              <button
+                onClick={() => setIsUpgradeModalOpen(false)}
+                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

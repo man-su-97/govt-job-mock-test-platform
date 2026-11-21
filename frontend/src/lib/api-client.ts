@@ -149,6 +149,45 @@ class ApiClient {
     return res.json();
   }
 
+  async updateProfile(data: {
+    full_name?: string;
+    phone_number?: string;
+    preferred_language?: string;
+  }): Promise<User> {
+    const res = await fetch(`${getApiBaseUrl()}/auth/me`, {
+      method: "PATCH",
+      headers: this.getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to update profile");
+    }
+    return res.json();
+  }
+
+  async getWalletHistory(): Promise<{
+    current_balance: number;
+    transactions: Array<{
+      id: string;
+      amount: number;
+      balance_before: number;
+      balance_after: number;
+      transaction_type: string;
+      reference_id?: string | null;
+      description: string;
+      created_at: string;
+    }>;
+  }> {
+    const res = await fetch(`${getApiBaseUrl()}/promotions/wallet`, {
+      headers: this.getHeaders(),
+    });
+    if (!res.ok) {
+      return { current_balance: 25, transactions: [] };
+    }
+    return res.json();
+  }
+
   // --- Exams API ---
   async getExams(
     params?:
@@ -317,13 +356,41 @@ class ApiClient {
     return res.json();
   }
 
-  async getPublicExamSession(examId: string): Promise<AttemptSession> {
-    const res = await fetch(`${getApiBaseUrl()}/exams/${examId}/session`, {
+  async checkGuestEligibility(examId: string): Promise<{
+    eligible: boolean;
+    is_authenticated?: boolean;
+    is_resuming?: boolean;
+    attempts_remaining?: number | null;
+    reason?: string;
+  }> {
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/exams/${examId}/guest-eligibility`, {
+        headers: this.getHeaders(),
+        credentials: "include",
+      });
+      if (!res.ok) {
+        return { eligible: false, is_resuming: false, attempts_remaining: 0, reason: "GUEST_LIMIT_REACHED" };
+      }
+      return await res.json();
+    } catch {
+      return { eligible: true, is_resuming: false, attempts_remaining: 1 };
+    }
+  }
+
+  async getPublicExamSession(examId: string, mode?: "EXAM" | "PRACTICE"): Promise<AttemptSession> {
+    const url = mode
+      ? `${getApiBaseUrl()}/exams/${examId}/session?mode=${mode}`
+      : `${getApiBaseUrl()}/exams/${examId}/session`;
+    const res = await fetch(url, {
       headers: this.getHeaders(),
+      credentials: "include",
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `Failed to load exam session: ${res.statusText}`);
+      const error: any = new Error(err.detail || `Failed to load exam session: ${res.statusText}`);
+      error.status = res.status;
+      error.detail = err.detail;
+      throw error;
     }
     return res.json();
   }
@@ -332,27 +399,32 @@ class ApiClient {
     examId: string,
     payload: {
       time_taken_seconds: number;
+      mode?: "EXAM" | "PRACTICE";
       answers: { question_id: string; selected_option_id: string | null }[];
     }
   ): Promise<AttemptResultDetail> {
     const res = await fetch(`${getApiBaseUrl()}/exams/${examId}/grade-guest`, {
       method: "POST",
       headers: this.getHeaders(),
+      credentials: "include",
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `Failed to grade attempt: ${res.statusText}`);
+      const error: any = new Error(err.detail || `Failed to grade attempt: ${res.statusText}`);
+      error.status = res.status;
+      error.detail = err.detail;
+      throw error;
     }
     return res.json();
   }
 
   // --- Attempts Engine API ---
-  async startOrResumeAttempt(examId: string): Promise<AttemptSession> {
+  async startOrResumeAttempt(examId: string, mode?: "EXAM" | "PRACTICE"): Promise<AttemptSession> {
     const res = await fetch(`${getApiBaseUrl()}/attempts/start`, {
       method: "POST",
       headers: this.getHeaders(),
-      body: JSON.stringify({ exam_id: examId }),
+      body: JSON.stringify({ exam_id: examId, mode: mode || "EXAM" }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -496,6 +568,7 @@ class ApiClient {
 
   async claimGuestAttempt(payload: {
     exam_id: string;
+    mode?: "EXAM" | "PRACTICE";
     time_taken_seconds: number;
     answers: { question_id: string; selected_option_id: string | null }[];
     started_at?: string;
@@ -504,6 +577,7 @@ class ApiClient {
     const res = await fetch(`${getApiBaseUrl()}/attempts/claim-guest`, {
       method: "POST",
       headers: this.getHeaders(),
+      credentials: "include",
       body: JSON.stringify(payload),
     });
     if (!res.ok) {

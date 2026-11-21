@@ -45,8 +45,8 @@ export default function ExamSessionPage() {
   const setOnlineStatus = useExamStore((state) => state.setOnlineStatus);
   const flushOfflineQueue = useExamStore((state) => state.flushOfflineQueue);
 
-  // Pre-exam mode selection & initialization state
-  const [selectedMode, setSelectedMode] = useState<SimulatorMode>("PRACTICE");
+  // Pre-exam mode selection & initialization state (defaults to EXAM mode)
+  const [selectedMode, setSelectedMode] = useState<SimulatorMode>("EXAM");
   const [isStarted, setIsStarted] = useState(false);
   const [examMeta, setExamMeta] = useState<Partial<ExamListItem> | null>(null);
   const [isAuth, setIsAuth] = useState(false);
@@ -96,16 +96,13 @@ export default function ExamSessionPage() {
       try {
         const detail = await apiClient.getExamDetail(examId);
         setExamMeta(detail);
+
         const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
         const requestedMode = urlParams?.get("mode");
-        if (requestedMode === "PRACTICE") {
+        if (requestedMode === "PRACTICE" || detail.exam_type === "TOPIC_PRACTICE") {
           setSelectedMode("PRACTICE");
-        } else if (requestedMode === "EXAM") {
-          setSelectedMode("EXAM");
-        } else if (detail.duration_minutes > 30 || detail.exam_type === "FULL_MOCK") {
-          setSelectedMode("EXAM");
         } else {
-          setSelectedMode("PRACTICE");
+          setSelectedMode("EXAM");
         }
       } catch (err: any) {
         console.warn("Exam not found in database:", err);
@@ -125,52 +122,31 @@ export default function ExamSessionPage() {
 
     const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
 
-    if (token) {
-      try {
-        const data = await apiClient.startOrResumeAttempt(examId);
-        initSession(data, false, selectedMode);
-        setIsStarted(true);
-      } catch (err: any) {
-        if (
-          err.status === 401 ||
-          err.message?.toLowerCase().includes("credentials") ||
-          err.message?.toLowerCase().includes("authentication") ||
-          err.message?.toLowerCase().includes("token")
-        ) {
-          apiClient.logout();
-          setIsAuth(false);
-          try {
-            const guestData = await apiClient.getPublicExamSession(examId);
-            initSession(guestData, true, selectedMode);
-            setIsStarted(true);
-          } catch (gErr: any) {
-            setError(gErr.message || "Failed to load examination questions.");
-          }
-        } else {
-          setError(err.message || "Failed to launch exam session.");
-        }
-      } finally {
-        setIsLaunching(false);
-      }
-    } else {
-      // Guest mode start: Metered Guest Wall (Max 1 free test)
-      if (hasExceededGuestLimit()) {
-        setIsLaunching(false);
-        router.push(`/signup?reason=guest_limit&redirect=/exam/${examId}`);
+    if (!token) {
+      setIsLaunching(false);
+      router.push(`/signup?redirect=/exam/${examId}`);
+      return;
+    }
+
+    try {
+      const data = await apiClient.startOrResumeAttempt(examId, selectedMode);
+      initSession(data, false, selectedMode);
+      setIsStarted(true);
+    } catch (err: any) {
+      if (
+        err.status === 401 ||
+        err.message?.toLowerCase().includes("credentials") ||
+        err.message?.toLowerCase().includes("authentication") ||
+        err.message?.toLowerCase().includes("token")
+      ) {
+        apiClient.logout();
+        setIsAuth(false);
+        router.push(`/login?redirect=/exam/${examId}`);
         return;
       }
-
-      // Guest mode start: load real questions from backend
-      try {
-        const guestData = await apiClient.getPublicExamSession(examId);
-        incrementGuestMockAttempts();
-        initSession(guestData, true, selectedMode);
-        setIsStarted(true);
-      } catch (gErr: any) {
-        setError(gErr.message || "Failed to load examination questions.");
-      } finally {
-        setIsLaunching(false);
-      }
+      setError(err.message || "Failed to launch exam session.");
+    } finally {
+      setIsLaunching(false);
     }
   };
 

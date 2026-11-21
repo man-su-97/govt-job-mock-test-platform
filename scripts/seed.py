@@ -45,7 +45,7 @@ async def seed():
         for col_stmt in [
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_status VARCHAR(32) DEFAULT 'ACTIVE';",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number VARCHAR(20);",
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS mock_credits INTEGER DEFAULT 20;",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS mock_credits INTEGER DEFAULT 25;",
             "ALTER TABLE exams ADD COLUMN IF NOT EXISTS subject VARCHAR(64);",
             "ALTER TABLE exams ADD COLUMN IF NOT EXISTS chapter VARCHAR(255);",
             "ALTER TABLE exams ADD COLUMN IF NOT EXISTS suitable_for JSON DEFAULT '[]'::json;",

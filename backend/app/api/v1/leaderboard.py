@@ -41,7 +41,10 @@ async def get_all_bengal_leaderboard(
             func.avg(AttemptResult.accuracy_percentage).label("avg_accuracy"),
         )
         .join(AttemptResult, AttemptResult.attempt_id == ExamAttempt.id)
-        .where(ExamAttempt.status.in_(["SUBMITTED", "EXPIRED"]))
+        .where(
+            ExamAttempt.status.in_(["SUBMITTED", "EXPIRED"]),
+            ExamAttempt.attempt_mode == "EXAM",
+        )
         .group_by(ExamAttempt.user_id)
     )
     res = await db.execute(results_query)

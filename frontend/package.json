@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
+    "test": "node tests/e2e/test_e2e_integration.js && node tests/component/test_frontend_integration.js",
     "test:e2e": "playwright test",
+    "test:e2e:node": "node tests/e2e/test_e2e_integration.js",
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
@@ -24,6 +26,7 @@
     "zustand": "^4.5.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/node": "^20.14.2",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",

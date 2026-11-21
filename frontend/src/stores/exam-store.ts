@@ -59,6 +59,35 @@ interface ExamStoreState {
 
 const OFFLINE_QUEUE_KEY = "wb_offline_sync_queue";
 
+function cacheGuestAnswers(attemptId: string, questions: ExamQuestionAttempt[], elapsedSeconds?: number) {
+  if (typeof window === "undefined" || !attemptId) return;
+  try {
+    const key = `wb_guest_answers_${attemptId}`;
+    const payload = {
+      answers: questions.map((q) => ({
+        question_id: q.question_id,
+        selected_option_id: q.saved_answer.selected_option_id,
+        is_marked_for_review: q.saved_answer.is_marked_for_review,
+      })),
+      timeElapsedSeconds: elapsedSeconds ?? 0,
+    };
+    sessionStorage.setItem(key, JSON.stringify(payload));
+  } catch {}
+}
+
+function getCachedGuestAnswers(attemptId: string): {
+  answers: Array<{ question_id: string; selected_option_id: string | null; is_marked_for_review?: boolean }>;
+  timeElapsedSeconds?: number;
+} | null {
+  if (typeof window === "undefined" || !attemptId) return null;
+  try {
+    const raw = sessionStorage.getItem(`wb_guest_answers_${attemptId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 function getQueuedItems(): PendingAutosaveItem[] {
   if (typeof window === "undefined") return [];
   try {
@@ -96,24 +125,52 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   visitedQuestionIds: [],
 
   initSession: (session: AttemptSession, isGuest: boolean = false, initialMode?: SimulatorMode) => {
-    const expiresAt = new Date(session.expires_at).getTime();
+    const expiresAt = session.expires_at ? new Date(session.expires_at).getTime() : 0;
     const serverTime = new Date(session.server_time).getTime();
-    const diffSeconds = Math.max(0, Math.floor((expiresAt - serverTime) / 1000));
+    const diffSeconds = expiresAt > 0 ? Math.max(0, Math.floor((expiresAt - serverTime) / 1000)) : 0;
 
-    const initialVisited: string[] = [];
-    if (session.questions.length > 0) {
-      initialVisited.push(session.questions[0].question_id);
+    // Restore guest cached answers if resuming an active in-progress attempt after page reload
+    let restoredQuestions = session.questions;
+    let initialElapsedSeconds = 0;
+    if (isGuest) {
+      const cached = getCachedGuestAnswers(session.attempt_id);
+      if (cached && cached.answers) {
+        const cachedMap = new Map(cached.answers.map((a) => [a.question_id, a]));
+        restoredQuestions = session.questions.map((q) => {
+          const c = cachedMap.get(q.question_id);
+          if (c) {
+            return {
+              ...q,
+              saved_answer: {
+                ...q.saved_answer,
+                selected_option_id: c.selected_option_id,
+                is_marked_for_review: Boolean(c.is_marked_for_review),
+              },
+            };
+          }
+          return q;
+        });
+        if (cached.timeElapsedSeconds && cached.timeElapsedSeconds > 0) {
+          initialElapsedSeconds = cached.timeElapsedSeconds;
+        }
+      }
     }
 
-    // Explicit mode selection takes precedence; fallback based on duration
+    const initialVisited: string[] = [];
+    if (restoredQuestions.length > 0) {
+      initialVisited.push(restoredQuestions[0].question_id);
+    }
+
+    // Server-persisted attempt_mode takes absolute precedence, followed by client choice, then fallback
     const isTopicDrill = session.duration_minutes <= 30;
-    const resolvedMode = initialMode || (isTopicDrill ? "PRACTICE" : "EXAM");
+    const resolvedMode: SimulatorMode =
+      session.attempt_mode || initialMode || (isTopicDrill ? "PRACTICE" : "EXAM");
 
     set({
-      session,
+      session: { ...session, questions: restoredQuestions },
       currentIndex: 0,
       remainingSeconds: diffSeconds,
-      timeElapsedSeconds: 0,
+      timeElapsedSeconds: initialElapsedSeconds,
       mode: resolvedMode,
       isGuest,
       saveError: null,
@@ -209,6 +266,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     // If guest attempt and online, we store in session only (no backend sync yet)
     if (isGuest) {
+      cacheGuestAnswers(session.attempt_id, updatedQuestions, get().timeElapsedSeconds);
       set({ isSaving: false, syncStatus: "SAVED" });
       return;
     }
@@ -265,6 +323,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     });
 
     if (isGuest) {
+      cacheGuestAnswers(session.attempt_id, updatedQuestions, get().timeElapsedSeconds);
       set({ isSaving: false, syncStatus: "SAVED" });
       return;
     }
@@ -335,7 +394,10 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     set({ session: { ...session, questions: updatedQuestions } });
 
-    if (isGuest) return;
+    if (isGuest) {
+      cacheGuestAnswers(session.attempt_id, updatedQuestions, get().timeElapsedSeconds);
+      return;
+    }
 
     if (isOnline) {
       try {

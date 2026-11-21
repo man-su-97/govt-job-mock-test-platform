@@ -68,21 +68,17 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
   return (
     <div
       data-testid={`exam-card-${exam.id}`}
-      className={`relative h-full flex flex-col justify-between p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-brand-primary-dark/85 to-slate-950 border border-brand-primary/30 shadow-soft overflow-hidden select-none transition-all duration-200 hover:shadow-xl hover:border-brand-primary/50 group ${className}`}
+      className={`relative h-full flex flex-col justify-between p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 hover:border-indigo-300 shadow-sm select-none transition-all duration-200 hover:shadow-md group ${className}`}
     >
-      {/* Ambient background glow for high-end EdTech feel */}
-      <div className="absolute top-0 right-0 -mr-16 -mt-16 w-52 h-52 rounded-full bg-brand-primary/20 blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 left-1/4 -mb-16 w-44 h-44 rounded-full bg-brand-primary-light/10 blur-3xl pointer-events-none" />
-
       {/* ── Content Area (Flexible Vertical Layout) ───────────────────────── */}
       <div className="relative z-10 flex-1 flex flex-col">
-        {/* 1. Category Badge, Level Indicator & FREE/PAID Status Row */}
+        {/* 1. Standardized Badge Row (Subject pill + Level pill + FREE/PAID badge) */}
         <div className="flex items-center justify-between gap-2 flex-wrap min-h-[26px]">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {/* Header Taxonomy Badge (e2e selector test-id preserved) */}
+            {/* Header Taxonomy Badge (Subject pill) */}
             <span
               data-testid="exam-card-header"
-              className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold leading-none tracking-wide text-brand-primary-light bg-brand-primary-dark/80 border border-brand-primary/40 backdrop-blur-xs max-w-[190px] sm:max-w-[240px] truncate"
+              className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold leading-none tracking-wide text-slate-700 bg-slate-100 border border-slate-200 max-w-[190px] sm:max-w-[240px] truncate"
               title={headerTaxonomy}
             >
               {headerTaxonomy}
@@ -90,16 +86,16 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
 
             {/* Difficulty / Format Level Badge */}
             <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold leading-none tracking-wide border backdrop-blur-xs ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold leading-none tracking-wide border ${
                 isDrill
-                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
-                  : "bg-indigo-500/15 text-indigo-200 border-indigo-400/30"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-indigo-50 text-indigo-700 border-indigo-200"
               }`}
             >
               {isDrill ? (
-                <Sparkles className="w-2.5 h-2.5 text-emerald-300 shrink-0" />
+                <Sparkles className="w-3 h-3 text-emerald-600 shrink-0" />
               ) : (
-                <Shield className="w-2.5 h-2.5 text-indigo-300 shrink-0" />
+                <Shield className="w-3 h-3 text-indigo-600 shrink-0" />
               )}
               <span>{levelLabel}</span>
             </span>
@@ -107,23 +103,23 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
 
           {/* Pricing Status Badge: Distinct FREE vs PAID */}
           {exam.is_free ? (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-emerald-300 bg-emerald-500/20 border border-emerald-400/30 backdrop-blur-xs shadow-2xs shrink-0">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 shadow-2xs shrink-0">
               FREE
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-amber-300 bg-amber-500/20 border border-amber-400/30 backdrop-blur-xs shadow-2xs shrink-0">
-              <Coins className="w-3 h-3 text-amber-300 shrink-0" />
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-amber-800 bg-amber-50 border border-amber-200 shadow-2xs shrink-0">
+              <Coins className="w-3 h-3 text-amber-600 shrink-0" />
               <span>1 CREDIT</span>
             </span>
           )}
         </div>
 
-        {/* 2. Title & Bilingual Bengali Representation */}
+        {/* 2. Dark Slate Title & Bilingual Bengali Representation */}
         <div className="mt-3.5 sm:mt-4 flex-1 flex flex-col justify-start">
-          <Link href={targetHref} className="block group-hover:text-indigo-200 transition-colors">
+          <Link href={targetHref} className="block group-hover:text-indigo-600 transition-colors">
             <h3
               data-testid="exam-card-title"
-              className="text-base sm:text-lg font-bold text-white leading-snug tracking-tight line-clamp-2"
+              className="text-base sm:text-lg font-bold text-slate-900 leading-snug tracking-tight line-clamp-2"
             >
               {exam.title_en}
             </h3>
@@ -132,7 +128,7 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
           {/* Bengali Title / Subtitle with Proper Script Line-Height */}
           {exam.title_bn && (
             <p
-              className="mt-1 text-xs sm:text-sm font-medium text-slate-300/90 font-bengali leading-relaxed line-clamp-1"
+              className="mt-1 text-xs sm:text-sm font-medium text-slate-600 font-bengali leading-relaxed line-clamp-1"
               dir="ltr"
             >
               {exam.title_bn}
@@ -141,86 +137,86 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
 
           {/* Optional Chapter/Topic context if not already in header */}
           {exam.chapter && !headerTaxonomy.includes(exam.chapter) && (
-            <p className="mt-1 text-[11px] text-slate-400 font-medium">
-              Topic: <strong className="text-slate-200 font-semibold">{exam.chapter}</strong>
+            <p className="mt-1 text-[11px] text-slate-500 font-medium">
+              Topic: <strong className="text-slate-700 font-semibold">{exam.chapter}</strong>
             </p>
           )}
 
           {/* Optional English description fallback */}
           {exam.description_en && (
-            <p className="mt-1.5 text-xs text-slate-400 leading-relaxed line-clamp-2">
+            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed line-clamp-2">
               {exam.description_en}
             </p>
           )}
         </div>
 
-        {/* 3. Test Metadata Row (Questions, Duration, Marks, Neg Marking, Target) */}
-        <div className="mt-4 pt-3.5 border-t border-white/10 flex items-center gap-x-4 gap-y-2 flex-wrap text-xs text-slate-300 font-medium">
+        {/* 3. High-Contrast Stats Strip (Questions, Duration, Marks, Neg Marking, Target) */}
+        <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center gap-x-4 gap-y-2 flex-wrap text-xs text-slate-600 font-medium">
           {/* Questions */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <BookOpen className="w-3.5 h-3.5 text-brand-primary-light shrink-0" />
-            <span>{exam.question_count} Questions</span>
+            <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            <span><strong className="text-slate-900 font-bold">{exam.question_count}</strong> Questions</span>
           </div>
 
           {/* Duration */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <Clock className="w-3.5 h-3.5 text-brand-primary-light shrink-0" />
-            <span>{exam.duration_minutes} Mins</span>
+            <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+            <span><strong className="text-slate-900 font-bold">{exam.duration_minutes}</strong> Mins</span>
           </div>
 
           {/* Total Marks */}
           {exam.total_marks > 0 && (
             <div className="flex items-center gap-1.5 shrink-0">
-              <Award className="w-3.5 h-3.5 text-brand-primary-light shrink-0" />
-              <span>{exam.total_marks} Marks</span>
+              <Award className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span><strong className="text-slate-900 font-bold">{exam.total_marks}</strong> Marks</span>
             </div>
           )}
 
           {/* Negative Marking */}
           {isDrill ? (
-            <div className="flex items-center gap-1 shrink-0 text-emerald-400 font-semibold text-[11px]">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>No Negative</span>
+            <div className="flex items-center gap-1 shrink-0 text-emerald-700 font-semibold text-[11px]">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>No Neg</span>
             </div>
           ) : exam.negative_marks_per_question > 0 ? (
-            <div className="flex items-center gap-1 shrink-0 text-rose-300/90 font-semibold text-[11px]">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+            <div className="flex items-center gap-1 shrink-0 text-rose-700 font-semibold text-[11px]">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
               <span>-{exam.negative_marks_per_question} Neg</span>
             </div>
           ) : (
-            <div className="flex items-center gap-1 shrink-0 text-slate-400 text-[11px]">
+            <div className="flex items-center gap-1 shrink-0 text-slate-500 text-[11px]">
               <span>No Neg</span>
             </div>
           )}
 
-          {/* Target Exam Suitability (e2e test-id preserved) */}
+          {/* Target Exam Suitability */}
           {primaryTarget && (
             <div
               data-testid="exam-suitability-container"
-              className="flex items-center gap-1.5 shrink-0 text-slate-400 text-[11px]"
+              className="flex items-center gap-1.5 shrink-0 text-slate-500 text-[11px]"
             >
-              <Target className="w-3.5 h-3.5 text-brand-primary-light shrink-0" />
-              <span data-testid="exam-suitability-badge">Target: {primaryTarget}</span>
+              <Target className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span data-testid="exam-suitability-badge">Target: <strong className="text-slate-800 font-semibold">{primaryTarget}</strong></span>
             </div>
           )}
         </div>
       </div>
 
-      {/* 4. Action Area (CTA Pinned at Bottom, Accessible 44px Touch-Target) */}
+      {/* 4. Action Area (Solid Indigo #4F46E5 CTA Pinned at Bottom, Accessible 44px Touch-Target) */}
       <div className="relative z-10 mt-5 pt-0">
         <Link href={targetHref} className="block w-full">
           <button
             data-testid="start-mock-btn"
             type="button"
-            className={`w-full active:scale-[0.98] text-white text-xs sm:text-sm font-bold min-h-[44px] px-5 py-2.5 rounded-xl border flex items-center justify-center gap-2 shadow-md transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 cursor-pointer ${
+            className={`w-full active:scale-[0.98] text-white text-xs sm:text-sm font-bold min-h-[44px] px-5 py-2.5 rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 cursor-pointer ${
               isDrill
-                ? "bg-emerald-600 hover:bg-emerald-700 border-emerald-400/30 shadow-emerald-950/20"
-                : "bg-brand-primary hover:bg-brand-primary-dark border-indigo-400/30 shadow-brand-primary/20"
+                ? "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20"
+                : "bg-[#4F46E5] hover:bg-indigo-700 shadow-indigo-500/20"
             }`}
           >
             {isDrill ? (
               <>
-                <Sparkles className="w-4 h-4 text-emerald-200 shrink-0" />
+                <Sparkles className="w-4 h-4 text-emerald-100 shrink-0" />
                 <span>Start Practice Drill (অনুশীলন)</span>
               </>
             ) : (

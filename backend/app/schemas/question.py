@@ -51,6 +51,7 @@ class QuestionReviewDetail(BaseModel):
     options: List[QuestionOptionReview]
     user_selected_option_id: Optional[uuid.UUID] = None
     is_correct_selection: Optional[bool] = None
+    is_marked_for_review: Optional[bool] = False
 
     class Config:
         from_attributes = True

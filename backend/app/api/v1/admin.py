@@ -1,12 +1,12 @@
 import asyncio
 import csv
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import io
 import re
 import uuid
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File, Form, Header, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, UploadFile, File, Form, Header, Query, Response, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, model_validator
 from sqlalchemy import func, select, delete, or_
@@ -21,16 +21,29 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.db.models.attempt import ExamAttempt
+from app.db.models.attempt import ExamAttempt, AttemptResult
 from app.db.models.category import ExamCategory, Subject, Topic
 from app.db.models.exam import Exam, ExamQuestion
 from app.db.models.queue import ExamProcessingQueue
 from app.db.models.question import Question, QuestionRevision, QuestionOption
 from app.db.models.user import User
+from app.db.models.auth_event import AuthEvent
 from app.db.session import get_db
 from app.schemas.category import CategoryResponse, CategoryCreateRequest, CategoryUpdateRequest
 from app.schemas.exam import ExamCreate, ExamListItem, ExamCategorySimple
 from app.schemas.question import QuestionCreate, QuestionOptionCreate, QuestionOptionResponse
+from app.schemas.promotion import (
+    AdminCreditAdjustRequest,
+    CouponCreateRequest,
+    CouponResponse,
+    CouponUpdateRequest,
+    PromotionalBannerCreateRequest,
+    PromotionalBannerResponse,
+    PromotionalBannerUpdateRequest,
+    WalletTransactionItem,
+)
+from app.services.promotion_service import PromotionService
+from app.services.wallet_service import WalletService
 from app.services.question_service import QuestionService
 from app.services.sheet_parser import (
     extract_questions_from_pdf,
@@ -43,12 +56,50 @@ from app.services.ai_ingestion_service import (
     generate_ai_solution,
     translate_exam_question_bilingual,
 )
+from app.services.pdf_ingestion_service import parse_pdf_questions, normalize_bengali_numerals
 from app.services.exam_queue_worker import enqueue_exam_processing
+from app.services.ai_settings_service import (
+    get_sanitized_ai_settings,
+    update_ai_settings as update_ai_settings_svc,
+    test_ai_connection as test_ai_connection_svc,
+    get_active_ai_config,
+)
 
 router = APIRouter(prefix="/admin", tags=["Admin Management"])
 
 
 # --- Schemas ---
+class AISettingsResponse(BaseModel):
+    provider: str
+    model_name: str
+    custom_base_url: Optional[str] = None
+    has_api_key: bool
+    masked_api_key: Optional[str] = None
+    is_fallback_from_env: bool
+    base_url: str
+
+
+class AISettingsUpdateRequest(BaseModel):
+    provider: Optional[str] = None
+    model_name: Optional[str] = None
+    api_key: Optional[str] = None
+    custom_base_url: Optional[str] = None
+
+
+class AITestConnectionRequest(BaseModel):
+    provider: Optional[str] = None
+    model_name: Optional[str] = None
+    api_key: Optional[str] = None
+    custom_base_url: Optional[str] = None
+
+
+class AITestConnectionResponse(BaseModel):
+    ok: bool
+    latency_ms: int = 0
+    model: str
+    provider: str
+    message: Optional[str] = None
+    error: Optional[str] = None
 class AdminLoginRequest(BaseModel):
     email: str
     password: str
@@ -100,6 +151,8 @@ class BulkQuestionItem(BaseModel):
     explanation_en: Optional[str] = None
     explanation_bn: Optional[str] = None
     difficulty: str = "MEDIUM"
+    needs_review: bool = False
+    subject: Optional[str] = None
 
     @model_validator(mode="before")
     @classmethod
@@ -118,9 +171,25 @@ class BulkQuestionItem(BaseModel):
                 "option_d_bn",
                 "explanation_en",
                 "explanation_bn",
+                "subject",
             ]:
-                data[k] = _clean_str_or_none(data.get(k))
+                if k in data:
+                    data[k] = _clean_str_or_none(data.get(k))
         return data
+
+
+class IngestPdfPreviewResponse(BaseModel):
+    exam_id: Optional[uuid.UUID] = None
+    exam_title: Optional[str] = None
+    total_extracted: int
+    needs_review_count: int
+    questions: List[BulkQuestionItem]
+
+
+class IngestPdfCommitRequest(BaseModel):
+    exam_id: uuid.UUID
+    questions: List[BulkQuestionItem]
+    clear_existing: bool = True
 
 
 class MockTestSetupRequest(BaseModel):
@@ -145,6 +214,10 @@ class MockTestSetupRequest(BaseModel):
     pass_percentage: Decimal = Decimal("40.00")
     is_published: bool = True
     is_free: bool = True
+    is_scheduled_event: bool = False
+    scheduled_start_at: Optional[datetime] = None
+    scheduled_end_at: Optional[datetime] = None
+    syllabus_notes: Optional[str] = None
     pregenerate_ai_solutions: bool = False
     questions: Optional[List[BulkQuestionItem]] = None
 
@@ -167,6 +240,10 @@ class ExamUpdateRequest(BaseModel):
     pass_percentage: Optional[Decimal] = None
     is_published: Optional[bool] = None
     is_free: Optional[bool] = None
+    is_scheduled_event: Optional[bool] = None
+    scheduled_start_at: Optional[datetime] = None
+    scheduled_end_at: Optional[datetime] = None
+    syllabus_notes: Optional[str] = None
 
 
 class ExamTranslateMissingResponse(BaseModel):
@@ -177,19 +254,42 @@ class ExamTranslateMissingResponse(BaseModel):
     message: str
 
 
+class AuthEventItem(BaseModel):
+    id: uuid.UUID
+    event_type: str
+    email: str
+    ip_address: Optional[str] = None
+    failure_reason: Optional[str] = None
+    created_at: datetime
+
+
+class AdminAnalyticsSummaryResponse(BaseModel):
+    total_aspirants: int
+    signups_last_24h: int
+    signups_last_7d: int
+    total_attempts_submitted: int
+    attempts_last_24h: int
+    failed_logins_last_24h: int
+    recent_auth_events: List[AuthEventItem] = []
+
+
 class AdminUserItem(BaseModel):
     id: uuid.UUID
     email: str
     phone_number: Optional[str] = None
     full_name: Optional[str]
     role: str
-    preferred_language: str
+    preferred_language: str = "en"
     subscription_tier: str
     batch_name: Optional[str]
     subscription_status: str
-    mock_credits: int = 20
+    mock_credits: int = 25
     created_at: datetime
+    last_login_at: Optional[datetime] = None
     attempt_count: int = 0
+    avg_accuracy_pct: Optional[float] = None
+    failed_logins_count: int = 0
+    is_active: Optional[bool] = True
 
 
 class AdminUserUpdateRequest(BaseModel):
@@ -197,6 +297,30 @@ class AdminUserUpdateRequest(BaseModel):
     subscription_tier: Optional[str] = None
     batch_name: Optional[str] = None
     subscription_status: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class AdminUserStatusUpdateRequest(BaseModel):
+    is_active: bool
+
+
+class UserRecentAttemptItem(BaseModel):
+    attempt_id: uuid.UUID
+    exam_id: uuid.UUID
+    exam_title: str
+    attempt_mode: str
+    status: str
+    score: Optional[float] = None
+    total_marks: float = 0.0
+    accuracy_percentage: Optional[float] = None
+    started_at: datetime
+    submitted_at: Optional[datetime] = None
+
+
+class AspirantActivityResponse(BaseModel):
+    user: AdminUserItem
+    recent_attempts: List[UserRecentAttemptItem] = []
+    recent_auth_events: List[AuthEventItem] = []
 
 
 class AdminQuestionDetail(BaseModel):
@@ -236,22 +360,71 @@ class ExamUploadResponse(BaseModel):
 
 # --- Authentication Endpoint ---
 @router.post("/auth/login", response_model=AdminLoginResponse)
-async def admin_login(payload: AdminLoginRequest, db: AsyncSession = Depends(get_db)):
+async def admin_login(
+    payload: AdminLoginRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
     email = payload.email.lower().strip()
+    client_ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else None)
+    now = datetime.now(timezone.utc)
+
     res = await db.execute(select(User).where(User.email == email))
     user = res.scalar_one_or_none()
 
     if not user or user.role not in ["ADMIN", "MODERATOR"]:
+        try:
+            event = AuthEvent(
+                id=uuid.uuid4(),
+                event_type="LOGIN_FAILED",
+                email=email,
+                ip_address=client_ip,
+                failure_reason="ADMIN_ACCESS_DENIED" if user else "USER_NOT_FOUND",
+                created_at=now,
+            )
+            db.add(event)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied: Administrative privileges required.",
         )
 
     if not user.hashed_password or not verify_password(payload.password, user.hashed_password):
+        try:
+            event = AuthEvent(
+                id=uuid.uuid4(),
+                event_type="LOGIN_FAILED",
+                email=email,
+                ip_address=client_ip,
+                failure_reason="INVALID_PASSWORD",
+                created_at=now,
+            )
+            db.add(event)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
         )
+
+    user.last_login_at = now
+    try:
+        event = AuthEvent(
+            id=uuid.uuid4(),
+            event_type="LOGIN_SUCCESS",
+            email=email,
+            ip_address=client_ip,
+            created_at=now,
+        )
+        db.add(event)
+        await db.commit()
+    except Exception:
+        await db.commit()
 
     token = create_access_token(str(user.id), user.email, user.role)
     return AdminLoginResponse(access_token=token, email=user.email, role=user.role)
@@ -273,6 +446,24 @@ async def get_all_registered_users(
     att_res = await db.execute(attempts_query)
     attempt_map = dict(att_res.all())
 
+    # Get average accuracy percentage per user
+    avg_acc_query = (
+        select(ExamAttempt.user_id, func.avg(AttemptResult.accuracy_percentage))
+        .join(AttemptResult, AttemptResult.attempt_id == ExamAttempt.id)
+        .group_by(ExamAttempt.user_id)
+    )
+    acc_res = await db.execute(avg_acc_query)
+    acc_map = {row[0]: round(float(row[1]), 1) if row[1] is not None else None for row in acc_res.all()}
+
+    # Get failed login count per user email
+    failed_logins_query = (
+        select(AuthEvent.email, func.count(AuthEvent.id))
+        .where(AuthEvent.event_type == "LOGIN_FAILED")
+        .group_by(AuthEvent.email)
+    )
+    fail_res = await db.execute(failed_logins_query)
+    fail_map = dict(fail_res.all())
+
     user_items = []
     for u in users:
         user_items.append(
@@ -282,16 +473,156 @@ async def get_all_registered_users(
                 phone_number=getattr(u, "phone_number", None),
                 full_name=u.full_name,
                 role=u.role,
-                preferred_language=u.preferred_language,
+                preferred_language=getattr(u, "preferred_language", "en") or "en",
                 subscription_tier=u.subscription_tier or "FREE",
                 batch_name=u.batch_name or "General 2025 Aspirant Batch",
                 subscription_status=u.subscription_status or "ACTIVE",
-                mock_credits=getattr(u, "mock_credits", 20),
+                mock_credits=getattr(u, "mock_credits", None) if getattr(u, "mock_credits", None) is not None else 25,
                 created_at=u.created_at,
+                last_login_at=getattr(u, "last_login_at", None),
                 attempt_count=attempt_map.get(u.id, 0),
+                avg_accuracy_pct=acc_map.get(u.id),
+                failed_logins_count=fail_map.get(u.email, 0),
+                is_active=False if getattr(u, "is_active", None) is False else True,
             )
         )
     return user_items
+
+
+@router.get("/analytics/summary", response_model=AdminAnalyticsSummaryResponse)
+async def get_admin_analytics_summary(
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns platform-wide summary KPIs for student onboarding, attempts, and auth friction."""
+    now = datetime.now(timezone.utc)
+    t_24h = now - timedelta(hours=24)
+    t_7d = now - timedelta(days=7)
+
+    # Total aspirants
+    tot_users_res = await db.execute(select(func.count(User.id)))
+    total_aspirants = tot_users_res.scalar() or 0
+
+    # Signups last 24h & 7d
+    s_24h_res = await db.execute(select(func.count(User.id)).where(User.created_at >= t_24h))
+    signups_last_24h = s_24h_res.scalar() or 0
+
+    s_7d_res = await db.execute(select(func.count(User.id)).where(User.created_at >= t_7d))
+    signups_last_7d = s_7d_res.scalar() or 0
+
+    # Attempts submitted total & 24h
+    tot_att_res = await db.execute(
+        select(func.count(ExamAttempt.id)).where(ExamAttempt.status.in_(["SUBMITTED", "EXPIRED"]))
+    )
+    total_attempts_submitted = tot_att_res.scalar() or 0
+
+    att_24h_res = await db.execute(
+        select(func.count(ExamAttempt.id)).where(
+            ExamAttempt.status.in_(["SUBMITTED", "EXPIRED"]),
+            or_(ExamAttempt.submitted_at >= t_24h, ExamAttempt.started_at >= t_24h),
+        )
+    )
+    attempts_last_24h = att_24h_res.scalar() or 0
+
+    # Failed logins in last 24h
+    fail_24h_res = await db.execute(
+        select(func.count(AuthEvent.id)).where(
+            AuthEvent.event_type == "LOGIN_FAILED",
+            AuthEvent.created_at >= t_24h,
+        )
+    )
+    failed_logins_last_24h = fail_24h_res.scalar() or 0
+
+    # Recent auth events (up to 50)
+    events_res = await db.execute(
+        select(AuthEvent).order_by(AuthEvent.created_at.desc()).limit(50)
+    )
+    recent_events = events_res.scalars().all()
+
+    return AdminAnalyticsSummaryResponse(
+        total_aspirants=total_aspirants,
+        signups_last_24h=signups_last_24h,
+        signups_last_7d=signups_last_7d,
+        total_attempts_submitted=total_attempts_submitted,
+        attempts_last_24h=attempts_last_24h,
+        failed_logins_last_24h=failed_logins_last_24h,
+        recent_auth_events=[
+            AuthEventItem(
+                id=ev.id,
+                event_type=ev.event_type,
+                email=ev.email,
+                ip_address=ev.ip_address,
+                failure_reason=ev.failure_reason,
+                created_at=ev.created_at,
+            )
+            for ev in recent_events
+        ],
+    )
+
+
+@router.get("/analytics/auth-events", response_model=List[AuthEventItem])
+async def get_admin_auth_events(
+    event_type: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns recent auth events for login/signup troubleshooting."""
+    q = select(AuthEvent).order_by(AuthEvent.created_at.desc()).limit(limit)
+    if event_type:
+        q = q.where(AuthEvent.event_type == event_type)
+    res = await db.execute(q)
+    events = res.scalars().all()
+    return [
+        AuthEventItem(
+            id=ev.id,
+            event_type=ev.event_type,
+            email=ev.email,
+            ip_address=ev.ip_address,
+            failure_reason=ev.failure_reason,
+            created_at=ev.created_at,
+        )
+        for ev in events
+    ]
+
+
+async def _build_admin_user_item(db: AsyncSession, user: User) -> AdminUserItem:
+    att_count_res = await db.execute(select(func.count(ExamAttempt.id)).where(ExamAttempt.user_id == user.id))
+    attempt_count = att_count_res.scalar() or 0
+
+    avg_acc_res = await db.execute(
+        select(func.avg(AttemptResult.accuracy_percentage))
+        .select_from(ExamAttempt)
+        .join(AttemptResult, AttemptResult.attempt_id == ExamAttempt.id)
+        .where(ExamAttempt.user_id == user.id)
+    )
+    raw_acc = avg_acc_res.scalar()
+    avg_acc = round(float(raw_acc), 1) if raw_acc is not None else None
+
+    fail_res = await db.execute(
+        select(func.count(AuthEvent.id))
+        .where(AuthEvent.email == user.email, AuthEvent.event_type == "LOGIN_FAILED")
+    )
+    failed_logins_count = fail_res.scalar() or 0
+
+    return AdminUserItem(
+        id=user.id,
+        email=user.email,
+        phone_number=getattr(user, "phone_number", None),
+        full_name=user.full_name,
+        role=user.role,
+        preferred_language=getattr(user, "preferred_language", "en") or "en",
+        subscription_tier=user.subscription_tier or "FREE",
+        batch_name=user.batch_name or "General 2025 Aspirant Batch",
+        subscription_status=user.subscription_status or "ACTIVE",
+        mock_credits=getattr(user, "mock_credits", None) if getattr(user, "mock_credits", None) is not None else 25,
+        created_at=user.created_at,
+        last_login_at=getattr(user, "last_login_at", None),
+        attempt_count=attempt_count,
+        avg_accuracy_pct=avg_acc,
+        failed_logins_count=failed_logins_count,
+        is_active=False if getattr(user, "is_active", None) is False else True,
+    )
 
 
 @router.patch("/users/{user_id}", response_model=AdminUserItem)
@@ -301,7 +632,7 @@ async def update_user_subscription_and_batch(
     admin: AuthenticatedUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update user role, subscription tier, batch assignment, or status."""
+    """Update user role, subscription tier, batch assignment, status, or is_active."""
     user = await db.get(User, user_id)
     if not user:
         raise NotFoundException("User not found")
@@ -314,26 +645,97 @@ async def update_user_subscription_and_batch(
         user.batch_name = payload.batch_name
     if payload.subscription_status is not None:
         user.subscription_status = payload.subscription_status
+    if payload.is_active is not None:
+        user.is_active = payload.is_active
 
     await db.commit()
     await db.refresh(user)
 
-    att_count_res = await db.execute(select(func.count(ExamAttempt.id)).where(ExamAttempt.user_id == user.id))
-    attempt_count = att_count_res.scalar() or 0
+    return await _build_admin_user_item(db, user)
 
-    return AdminUserItem(
-        id=user.id,
-        email=user.email,
-        phone_number=getattr(user, "phone_number", None),
-        full_name=user.full_name,
-        role=user.role,
-        preferred_language=user.preferred_language,
-        subscription_tier=user.subscription_tier,
-        batch_name=user.batch_name,
-        subscription_status=user.subscription_status,
-        mock_credits=getattr(user, "mock_credits", 20),
-        created_at=user.created_at,
-        attempt_count=attempt_count,
+
+@router.put("/users/{user_id}/status", response_model=AdminUserItem)
+async def update_user_account_status(
+    user_id: uuid.UUID,
+    payload: AdminUserStatusUpdateRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Toggle is_active account status (Active vs. Suspended)."""
+    user = await db.get(User, user_id)
+    if not user:
+        raise NotFoundException("User not found")
+
+    user.is_active = payload.is_active
+    await db.commit()
+    await db.refresh(user)
+
+    return await _build_admin_user_item(db, user)
+
+
+@router.get("/users/{user_id}/activity", response_model=AspirantActivityResponse)
+async def get_aspirant_activity(
+    user_id: uuid.UUID,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Detailed activity inspector for an aspirant: profile, recent exam attempts, and auth events."""
+    user = await db.get(User, user_id)
+    if not user:
+        raise NotFoundException("User not found")
+
+    user_item = await _build_admin_user_item(db, user)
+
+    # Fetch recent exam attempts (last 20)
+    attempts_query = (
+        select(ExamAttempt, Exam.title_en, Exam.total_marks, AttemptResult.score, AttemptResult.accuracy_percentage)
+        .join(Exam, Exam.id == ExamAttempt.exam_id)
+        .outerjoin(AttemptResult, AttemptResult.attempt_id == ExamAttempt.id)
+        .where(ExamAttempt.user_id == user.id)
+        .order_by(ExamAttempt.started_at.desc())
+        .limit(20)
+    )
+    att_res = await db.execute(attempts_query)
+    recent_attempts = []
+    for att, exam_title, total_marks, score, accuracy in att_res.all():
+        recent_attempts.append(
+            UserRecentAttemptItem(
+                attempt_id=att.id,
+                exam_id=att.exam_id,
+                exam_title=exam_title or "Untitled Mock Test",
+                attempt_mode=att.attempt_mode or "EXAM",
+                status=att.status,
+                score=round(float(score), 2) if score is not None else None,
+                total_marks=float(total_marks or 0.0),
+                accuracy_percentage=round(float(accuracy), 1) if accuracy is not None else None,
+                started_at=att.started_at,
+                submitted_at=att.submitted_at,
+            )
+        )
+
+    # Fetch recent auth events for this user (last 20)
+    events_res = await db.execute(
+        select(AuthEvent)
+        .where(AuthEvent.email == user.email)
+        .order_by(AuthEvent.created_at.desc())
+        .limit(20)
+    )
+    recent_events = [
+        AuthEventItem(
+            id=ev.id,
+            event_type=ev.event_type,
+            email=ev.email,
+            ip_address=ev.ip_address,
+            failure_reason=ev.failure_reason,
+            created_at=ev.created_at,
+        )
+        for ev in events_res.scalars().all()
+    ]
+
+    return AspirantActivityResponse(
+        user=user_item,
+        recent_attempts=recent_attempts,
+        recent_auth_events=recent_events,
     )
 
 
@@ -411,6 +813,10 @@ async def get_all_admin_exams(
                 is_published=e.is_published,
                 is_free=e.is_free,
                 question_count=len(e.exam_questions),
+                is_scheduled_event=getattr(e, "is_scheduled_event", False),
+                scheduled_start_at=getattr(e, "scheduled_start_at", None),
+                scheduled_end_at=getattr(e, "scheduled_end_at", None),
+                syllabus_notes=getattr(e, "syllabus_notes", None),
             )
         )
 
@@ -500,6 +906,10 @@ async def get_admin_exam_detail(
         is_published=exam.is_published,
         is_free=exam.is_free,
         question_count=len(exam.exam_questions),
+        is_scheduled_event=getattr(exam, "is_scheduled_event", False),
+        scheduled_start_at=getattr(exam, "scheduled_start_at", None),
+        scheduled_end_at=getattr(exam, "scheduled_end_at", None),
+        syllabus_notes=getattr(exam, "syllabus_notes", None),
     )
 
     return AdminExamDetailResponse(exam=exam_item, questions=questions_detail)
@@ -547,11 +957,27 @@ async def update_mock_test_metadata(
     if payload.pass_percentage is not None:
         exam.pass_percentage = payload.pass_percentage
     if payload.is_published is not None:
+        if payload.is_published and not exam.is_published:
+            q_res = await db.execute(select(func.count(ExamQuestion.id)).where(ExamQuestion.exam_id == exam.id))
+            q_count = q_res.scalar() or 0
+            if q_count == 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Cannot publish a mock test with 0 questions. Please attach questions before publishing.",
+                )
         exam.is_published = payload.is_published
     if payload.is_free is not None:
         exam.is_free = payload.is_free
     if payload.is_featured is not None:
         exam.is_featured = payload.is_featured
+    if payload.is_scheduled_event is not None:
+        exam.is_scheduled_event = payload.is_scheduled_event
+    if payload.scheduled_start_at is not None:
+        exam.scheduled_start_at = payload.scheduled_start_at
+    if payload.scheduled_end_at is not None:
+        exam.scheduled_end_at = payload.scheduled_end_at
+    if payload.syllabus_notes is not None:
+        exam.syllabus_notes = payload.syllabus_notes
 
     # Update categories if specified
     if payload.category_ids is not None:
@@ -639,6 +1065,10 @@ async def update_mock_test_metadata(
         is_published=exam.is_published,
         is_free=exam.is_free,
         question_count=len(exam.exam_questions),
+        is_scheduled_event=getattr(exam, "is_scheduled_event", False),
+        scheduled_start_at=getattr(exam, "scheduled_start_at", None),
+        scheduled_end_at=getattr(exam, "scheduled_end_at", None),
+        syllabus_notes=getattr(exam, "syllabus_notes", None),
     )
 
 
@@ -719,6 +1149,10 @@ async def toggle_exam_featured(
         is_published=exam.is_published,
         is_free=exam.is_free,
         question_count=len(exam.exam_questions),
+        is_scheduled_event=getattr(exam, "is_scheduled_event", False),
+        scheduled_start_at=getattr(exam, "scheduled_start_at", None),
+        scheduled_end_at=getattr(exam, "scheduled_end_at", None),
+        syllabus_notes=getattr(exam, "syllabus_notes", None),
     )
 
 
@@ -728,10 +1162,23 @@ async def delete_mock_test(
     admin: AuthenticatedUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Delete an examination."""
+    """Safely delete an examination, guarding against foreign key violations if attempts exist."""
     exam = await db.get(Exam, exam_id)
     if not exam:
         raise NotFoundException("Exam not found")
+
+    # Safety check: prevent deleting exams that have recorded student attempts
+    attempts_count = await db.scalar(
+        select(func.count(ExamAttempt.id)).where(ExamAttempt.exam_id == exam_id)
+    ) or 0
+    if attempts_count > 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot delete mock test because {attempts_count} candidate attempt(s) are recorded. Please unpublish or archive the exam instead.",
+        )
+
+    # Cleanly remove attached ExamQuestions first
+    await db.execute(delete(ExamQuestion).where(ExamQuestion.exam_id == exam_id))
     await db.delete(exam)
     await db.commit()
     return None
@@ -1063,7 +1510,7 @@ async def remove_question_from_mock_test(
     admin: AuthenticatedUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Remove a question from an exam."""
+    """Remove a question from an exam and re-sync question count and total marks."""
     res = await db.execute(
         select(ExamQuestion).where(
             ExamQuestion.exam_id == exam_id, ExamQuestion.question_id == question_id
@@ -1072,9 +1519,17 @@ async def remove_question_from_mock_test(
     eq = res.scalar_one_or_none()
     if eq:
         await db.delete(eq)
+        await db.flush()
+
         exam_res = await db.execute(select(Exam).where(Exam.id == exam_id))
         exam_obj = exam_res.scalar_one_or_none()
         if exam_obj:
+            rem_count = await db.scalar(
+                select(func.count(ExamQuestion.id)).where(ExamQuestion.exam_id == exam_id)
+            ) or 0
+            pos_marks = exam_obj.positive_marks_per_question or Decimal("1.00")
+            exam_obj.total_marks = Decimal(rem_count) * pos_marks
+            exam_obj.ai_total_questions = rem_count
             exam_obj.version = (getattr(exam_obj, "version", 1) or 1) + 1
         await db.commit()
     return None
@@ -1082,7 +1537,9 @@ async def remove_question_from_mock_test(
 
 # --- Bulk Sheet & AI Ingestion Endpoints ---
 @router.get("/template/csv")
-async def download_csv_template():
+async def download_csv_template(
+    admin: AuthenticatedUser = Depends(get_current_admin),
+):
     """Returns downloadable standard CSV template for question papers."""
     content = generate_csv_template()
     return PlainTextResponse(
@@ -1537,12 +1994,192 @@ async def get_exam_ai_solution_progress(
     )
 
 
+@router.post("/ingest-pdf/preview", response_model=IngestPdfPreviewResponse)
+async def preview_pdf_question_ingestion(
+    file: UploadFile = File(...),
+    exam_id: Optional[uuid.UUID] = Form(None),
+    auto_translate_bilingual: bool = Form(True),
+    answer_key_page_hint: Optional[str] = Form(None),
+    subject_tag: Optional[str] = Form(None),
+    x_openai_key: Optional[str] = Header(None),
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    OpenAI-Powered (gpt-4o-mini) PDF Question Paper Ingestion Preview:
+    Extracts MCQs with chunking, cross-references answer keys, produces bilingual text
+    with English numerals (0-9) in Bengali, and flags ambiguous questions for review.
+    Does NOT commit to DB until explicitly approved.
+    """
+    filename = file.filename or "exam.pdf"
+    if not filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Only .pdf files are supported for AI question extraction.")
+
+    contents = await file.read()
+    if not contents:
+        raise HTTPException(status_code=400, detail="Uploaded PDF file is empty.")
+
+    exam_title = None
+    if exam_id:
+        exam = await db.get(Exam, exam_id)
+        if exam:
+            exam_title = exam.title_en
+
+    try:
+        extracted = await parse_pdf_questions(
+            file_bytes=contents,
+            filename=filename,
+            subject_tag=subject_tag,
+            answer_key_page_hint=answer_key_page_hint,
+            explicit_api_key=x_openai_key,
+            db=db,
+        )
+    except Exception as e:
+        logger.error("PDF question ingestion preview failed: %s", e)
+        raise HTTPException(
+            status_code=422,
+            detail=f"Failed to extract questions from PDF: {str(e)}",
+        )
+
+    needs_review_count = sum(1 for q in extracted if q.get("needs_review"))
+    return IngestPdfPreviewResponse(
+        exam_id=exam_id,
+        exam_title=exam_title,
+        total_extracted=len(extracted),
+        needs_review_count=needs_review_count,
+        questions=[BulkQuestionItem(**q) for q in extracted],
+    )
+
+
+@router.post("/ingest-pdf/commit", response_model=ExamUploadResponse)
+async def commit_pdf_questions_to_exam(
+    payload: IngestPdfCommitRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Commits reviewed and approved questions extracted from PDF directly into target Exam.
+    Uses exact same transactional architecture and question/option relationships as CSV upload.
+    """
+    exam = await db.get(Exam, payload.exam_id)
+    if not exam:
+        raise NotFoundException("Target examination not found")
+
+    if not payload.questions:
+        raise HTTPException(status_code=400, detail="No questions provided to commit.")
+
+    # Resolve default topic
+    topic_res = await db.execute(select(Topic).limit(1))
+    topic = topic_res.scalar_one_or_none()
+    if not topic:
+        default_subj = Subject(
+            id=uuid.uuid4(),
+            category_id=exam.category_id,
+            slug=f"general-studies-{uuid.uuid4().hex[:6]}",
+            name_en="General Studies",
+            name_bn="সাধারণ জ্ঞান",
+        )
+        db.add(default_subj)
+        await db.flush()
+        topic = Topic(
+            id=uuid.uuid4(),
+            subject_id=default_subj.id,
+            slug=f"mock-questions-{uuid.uuid4().hex[:6]}",
+            name_en="Mock Test Questions",
+            name_bn="মক টেস্ট প্রশ্নাবলী",
+        )
+        db.add(topic)
+        await db.flush()
+
+    # Clear existing questions if requested
+    if payload.clear_existing:
+        await db.execute(delete(ExamQuestion).where(ExamQuestion.exam_id == exam.id))
+        await db.flush()
+
+    admin_uuid = None
+    try:
+        admin_uuid = uuid.UUID(admin.id)
+    except Exception:
+        admin_uuid = None
+
+    service = QuestionService(db)
+    for idx, item in enumerate(payload.questions, start=1):
+        correct_key = (item.correct_option or "A").strip().upper()
+        if correct_key not in ("A", "B", "C", "D"):
+            correct_key = "A"
+
+        options = [
+            QuestionOptionCreate(
+                option_key="A",
+                text_en=item.option_a_en,
+                text_bn=item.option_a_bn,
+                is_correct=(correct_key == "A"),
+            ),
+            QuestionOptionCreate(
+                option_key="B",
+                text_en=item.option_b_en,
+                text_bn=item.option_b_bn,
+                is_correct=(correct_key == "B"),
+            ),
+            QuestionOptionCreate(
+                option_key="C",
+                text_en=item.option_c_en,
+                text_bn=item.option_c_bn,
+                is_correct=(correct_key == "C"),
+            ),
+            QuestionOptionCreate(
+                option_key="D",
+                text_en=item.option_d_en,
+                text_bn=item.option_d_bn,
+                is_correct=(correct_key == "D"),
+            ),
+        ]
+        q_create = QuestionCreate(
+            topic_id=topic.id,
+            difficulty=item.difficulty or "MEDIUM",
+            status="PUBLISHED",
+            statement_en=item.statement_en,
+            statement_bn=item.statement_bn,
+            explanation_en=item.explanation_en,
+            explanation_bn=item.explanation_bn,
+            options=options,
+        )
+        q = await service.create_question(q_create, creator_id=admin_uuid)
+        eq = ExamQuestion(
+            id=uuid.uuid4(),
+            exam_id=exam.id,
+            question_id=q.id,
+            order_index=idx,
+        )
+        db.add(eq)
+
+    completed_solutions = sum(
+        1 for q in payload.questions if q.explanation_en or q.explanation_bn
+    )
+    exam.ai_total_questions = len(payload.questions)
+    exam.ai_processed_questions = completed_solutions
+    pos_marks = exam.positive_marks_per_question or Decimal("1.00")
+    exam.total_marks = Decimal(len(payload.questions)) * pos_marks
+    if completed_solutions >= len(payload.questions):
+        exam.ai_processing_status = "COMPLETED"
+
+    await db.commit()
+
+    return ExamUploadResponse(
+        exam_id=exam.id,
+        total_uploaded=len(payload.questions),
+        status="COMPLETED",
+        message=f"Successfully imported {len(payload.questions)} questions into '{exam.title_en}' with verified bilingual solutions.",
+    )
+
+
 @router.post("/ingest-pdf", response_model=List[BulkQuestionItem])
 @router.post("/ai/extract-pdf", response_model=List[BulkQuestionItem])
 async def upload_pdf_ai_extract(
     file: UploadFile = File(...),
     language_mode: str = Form("BILINGUAL"),
     x_gemini_key: Optional[str] = Header(None),
+    x_openai_key: Optional[str] = Header(None),
     admin: AuthenticatedUser = Depends(get_current_admin),
 ):
     """
@@ -1557,14 +2194,26 @@ async def upload_pdf_ai_extract(
             status_code=400, detail="Only PDF files are supported for AI extraction."
         )
 
+    extracted = None
     try:
-        # First attempt native vision ingestion pipeline
-        extracted = await ingest_pdf_vision(
-            contents, explicit_api_key=x_gemini_key, language_mode=language_mode
+        # First attempt OpenAI gpt-4o-mini structured chunked parser
+        extracted = await parse_pdf_questions(
+            file_bytes=contents,
+            filename=file.filename or "exam.pdf",
+            explicit_api_key=x_openai_key,
         )
-    except Exception as e:
-        print(f"Vision PDF ingestion failed, falling back to parser: {e}")
-        extracted = await extract_questions_from_pdf(contents, explicit_api_key=x_gemini_key)
+    except Exception as oe:
+        logger.warning("OpenAI PDF parser attempt failed, trying fallback vision: %s", oe)
+
+    if not extracted:
+        try:
+            # Second attempt native vision ingestion pipeline
+            extracted = await ingest_pdf_vision(
+                contents, explicit_api_key=x_gemini_key, language_mode=language_mode
+            )
+        except Exception as e:
+            print(f"Vision PDF ingestion failed, falling back to parser: {e}")
+            extracted = await extract_questions_from_pdf(contents, explicit_api_key=x_gemini_key)
         if language_mode == "BENGALI_ONLY":
             extracted = [
                 {
@@ -1686,6 +2335,14 @@ async def setup_custom_mock_test(
         )
         existing_exam = res.scalar_one_or_none()
 
+    if payload.is_published and not payload.questions:
+        has_existing_questions = bool(existing_exam and getattr(existing_exam, "exam_questions", None))
+        if not has_existing_questions:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot publish a mock test with 0 questions. Please attach questions before publishing.",
+            )
+
     if existing_exam:
         existing_exam.category_id = category.id
         existing_exam.category = category
@@ -1706,6 +2363,10 @@ async def setup_custom_mock_test(
         existing_exam.pass_percentage = payload.pass_percentage
         existing_exam.is_published = payload.is_published
         existing_exam.is_free = payload.is_free
+        existing_exam.is_scheduled_event = payload.is_scheduled_event
+        existing_exam.scheduled_start_at = payload.scheduled_start_at
+        existing_exam.scheduled_end_at = payload.scheduled_end_at
+        existing_exam.syllabus_notes = payload.syllabus_notes
         exam = existing_exam
 
         if payload.questions:
@@ -1742,6 +2403,10 @@ async def setup_custom_mock_test(
             pass_percentage=payload.pass_percentage,
             is_published=payload.is_published,
             is_free=payload.is_free,
+            is_scheduled_event=payload.is_scheduled_event,
+            scheduled_start_at=payload.scheduled_start_at,
+            scheduled_end_at=payload.scheduled_end_at,
+            syllabus_notes=payload.syllabus_notes,
         )
         db.add(exam)
         await db.flush()
@@ -1881,4 +2546,212 @@ async def setup_custom_mock_test(
         is_published=exam.is_published,
         is_free=exam.is_free,
         question_count=len(exam.exam_questions),
+        is_scheduled_event=getattr(exam, "is_scheduled_event", False),
+        scheduled_start_at=getattr(exam, "scheduled_start_at", None),
+        scheduled_end_at=getattr(exam, "scheduled_end_at", None),
+        syllabus_notes=getattr(exam, "syllabus_notes", None),
+    )
+
+
+# --- Coupon & Promotional Banner Management ---
+@router.post("/coupons", response_model=CouponResponse, status_code=status.HTTP_201_CREATED)
+async def create_coupon(
+    payload: CouponCreateRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a new promotional coupon code with strict validation and type rules."""
+    admin_uuid = uuid.UUID(str(admin.id)) if admin.id else None
+    coupon = await PromotionService.create_coupon(db, payload, admin_id=admin_uuid)
+    await db.commit()
+    return coupon
+
+
+@router.get("/coupons", response_model=List[CouponResponse])
+async def list_coupons(
+    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """List coupons with usage counters and validity windows."""
+    coupons = await PromotionService.get_coupons(db, is_active=is_active, skip=skip, limit=limit)
+    return coupons
+
+
+@router.get("/coupons/{coupon_id}", response_model=CouponResponse)
+async def get_coupon(
+    coupon_id: uuid.UUID,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieve coupon details by ID."""
+    return await PromotionService.get_coupon_by_id(db, coupon_id)
+
+
+@router.patch("/coupons/{coupon_id}", response_model=CouponResponse)
+async def update_coupon(
+    coupon_id: uuid.UUID,
+    payload: CouponUpdateRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update coupon limits, validity, or active status."""
+    admin_uuid = uuid.UUID(str(admin.id)) if admin.id else None
+    updated = await PromotionService.update_coupon(db, coupon_id, payload, admin_id=admin_uuid)
+    await db.commit()
+    return updated
+
+
+@router.delete("/coupons/{coupon_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_or_disable_coupon(
+    coupon_id: uuid.UUID,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Deletes an unused coupon or disables it if already redeemed."""
+    await PromotionService.delete_coupon(db, coupon_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/promotions/banners", response_model=PromotionalBannerResponse, status_code=status.HTTP_201_CREATED)
+async def create_promotional_banner(
+    payload: PromotionalBannerCreateRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a new promotional flash sale top banner with strict internal URL boundaries."""
+    admin_uuid = uuid.UUID(str(admin.id)) if admin.id else None
+    banner = await PromotionService.create_banner(db, payload, admin_id=admin_uuid)
+    await db.commit()
+    return banner
+
+
+@router.get("/promotions/banners", response_model=List[PromotionalBannerResponse])
+async def list_promotional_banners(
+    is_active: Optional[bool] = Query(None),
+    page_target: Optional[str] = Query(None),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """List promotional banners for management."""
+    return await PromotionService.get_banners(db, is_active=is_active, page_target=page_target, skip=skip, limit=limit)
+
+
+@router.patch("/promotions/banners/{banner_id}", response_model=PromotionalBannerResponse)
+async def update_promotional_banner(
+    banner_id: uuid.UUID,
+    payload: PromotionalBannerUpdateRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update promotional banner attributes."""
+    admin_uuid = uuid.UUID(str(admin.id)) if admin.id else None
+    updated = await PromotionService.update_banner(db, banner_id, payload, admin_id=admin_uuid)
+    await db.commit()
+    return updated
+
+
+@router.delete("/promotions/banners/{banner_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_promotional_banner(
+    banner_id: uuid.UUID,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete a promotional banner."""
+    await PromotionService.delete_banner(db, banner_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/users/{user_id}/credits", response_model=WalletTransactionItem)
+async def adjust_user_wallet_credits(
+    user_id: uuid.UUID,
+    payload: AdminCreditAdjustRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Admin endpoint to add or deduct user mock credits with mandatory audit justification."""
+    admin_uuid = uuid.UUID(str(admin.id)) if admin.id else None
+    tx = await WalletService.adjust_user_credits(
+        db=db,
+        user_id=user_id,
+        amount=payload.amount,
+        description=payload.description,
+        admin_id=admin_uuid,
+        idempotency_key=payload.idempotency_key,
+    )
+    await db.commit()
+    return tx
+
+
+# ── AI Provider & API Key Management ──────────────────────────────────────────
+
+@router.get("/ai-settings", response_model=AISettingsResponse)
+async def get_ai_settings_endpoint(
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Retrieve active AI provider and model settings.
+    Guaranteed: NEVER returns the raw API key; masks secrets safely.
+    """
+    return await get_sanitized_ai_settings(db)
+
+
+@router.put("/ai-settings", response_model=AISettingsResponse)
+async def update_ai_settings_endpoint(
+    payload: AISettingsUpdateRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Update AI provider, model name, custom base URL, and optional API key.
+    Only overwrites the stored API key if a non-empty, non-masked key is submitted.
+    """
+    return await update_ai_settings_svc(
+        db=db,
+        provider=payload.provider,
+        model_name=payload.model_name,
+        api_key=payload.api_key,
+        custom_base_url=payload.custom_base_url,
+    )
+
+
+@router.post("/ai-settings/test", response_model=AITestConnectionResponse)
+async def test_ai_settings_endpoint(
+    payload: Optional[AITestConnectionRequest] = None,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Makes a lightweight 1-token test call to verify AI provider connection and authentication.
+    If uncommitted values are provided in the payload, tests those directly.
+    Otherwise, tests the currently saved system configuration.
+    """
+    active_cfg = await get_active_ai_config(db)
+
+    provider = (payload.provider if (payload and payload.provider) else active_cfg["provider"]) or "openai"
+    model_name = (payload.model_name if (payload and payload.model_name) else active_cfg["model_name"]) or "gpt-4o-mini"
+    custom_base_url = (
+        payload.custom_base_url
+        if (payload and payload.custom_base_url is not None)
+        else active_cfg.get("custom_base_url")
+    )
+
+    api_key = active_cfg.get("api_key", "")
+    if payload and payload.api_key:
+        candidate_key = payload.api_key.strip()
+        if candidate_key and "••" not in candidate_key and "***" not in candidate_key:
+            api_key = candidate_key
+
+    return await test_ai_connection_svc(
+        provider=provider,
+        model_name=model_name,
+        api_key=api_key,
+        custom_base_url=custom_base_url,
     )

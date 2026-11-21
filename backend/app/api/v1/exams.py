@@ -2,12 +2,13 @@ import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import NotFoundException
+from app.core.security import AuthenticatedUser, get_current_user, get_current_user_optional
 from app.db.base import utc_now
 from app.db.models.exam import Exam, ExamQuestion
 from app.db.models.category import ExamCategory, Subject, Topic
@@ -154,6 +155,10 @@ async def list_exams(
                 pass_percentage=exam.pass_percentage,
                 is_free=exam.is_free,
                 question_count=len(exam.exam_questions),
+                is_scheduled_event=getattr(exam, "is_scheduled_event", False),
+                scheduled_start_at=getattr(exam, "scheduled_start_at", None),
+                scheduled_end_at=getattr(exam, "scheduled_end_at", None),
+                syllabus_notes=getattr(exam, "syllabus_notes", None),
             )
         )
 
@@ -253,15 +258,52 @@ async def get_exam(exam_id: str, db: AsyncSession = Depends(get_db)):
         pass_percentage=exam.pass_percentage,
         is_free=exam.is_free,
         question_count=len(exam.exam_questions),
+        is_scheduled_event=getattr(exam, "is_scheduled_event", False),
+        scheduled_start_at=getattr(exam, "scheduled_start_at", None),
+        scheduled_end_at=getattr(exam, "scheduled_end_at", None),
+        syllabus_notes=getattr(exam, "syllabus_notes", None),
     )
 
 
-@router.get("/{exam_id}/session", response_model=AttemptStartResponse)
-async def get_public_exam_session(exam_id: str, db: AsyncSession = Depends(get_db)):
+@router.get("/{exam_id}/guest-eligibility")
+async def check_guest_eligibility(
+    exam_id: str,
+    request: Request,
+    response: Response,
+    current_user: Optional[AuthenticatedUser] = Depends(get_current_user_optional),
+    db: AsyncSession = Depends(get_db),
+):
     """
-    Public session loader:
-    Returns the real questions for a published exam directly from the database
-    for students taking the exam as guest/practice.
+    Checks if client is eligible to take a mock exam.
+    Guest mock attempts without an account have been deprecated.
+    All mock attempts require a registered student account (25 free mock credits granted on signup).
+    """
+    if current_user:
+        return {"eligible": True, "is_authenticated": True, "is_resuming": False, "attempts_remaining": None}
+
+    return {
+        "eligible": False,
+        "is_authenticated": False,
+        "is_resuming": False,
+        "attempts_remaining": 0,
+        "reason": "REGISTRATION_REQUIRED",
+        "message": "All mock attempts require a registered student account. Sign up free to receive 25 mock credits.",
+    }
+
+
+@router.get("/{exam_id}/session", response_model=AttemptStartResponse)
+async def get_public_exam_session(
+    exam_id: str,
+    request: Request,
+    response: Response,
+    mode: Optional[str] = Query(None),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Session loader:
+    Returns the real questions for a published exam directly from the database.
+    Requires an authenticated student account.
     """
     try:
         parsed_uuid = uuid.UUID(exam_id)
@@ -285,6 +327,8 @@ async def get_public_exam_session(exam_id: str, db: AsyncSession = Depends(get_d
         raise NotFoundException("Examination not found or not published")
 
     now = utc_now()
+    trial_id = uuid.uuid4()
+
     questions_payload: List[QuestionInAttempt] = []
     for eq in sorted(exam.exam_questions, key=lambda x: x.order_index):
         q = eq.question
@@ -320,13 +364,17 @@ async def get_public_exam_session(exam_id: str, db: AsyncSession = Depends(get_d
             )
         )
 
+    is_practice = (mode and str(mode).upper() == "PRACTICE") or exam.exam_type == "TOPIC_PRACTICE"
+    resolved_mode = "PRACTICE" if is_practice else "EXAM"
+
     return AttemptStartResponse(
-        attempt_id=uuid.uuid4(),
+        attempt_id=trial_id,
         exam_id=exam.id,
         status="IN_PROGRESS",
+        attempt_mode=resolved_mode,
         duration_minutes=exam.duration_minutes,
         started_at=now,
-        expires_at=now + timedelta(minutes=exam.duration_minutes),
+        expires_at=(now + timedelta(minutes=exam.duration_minutes)) if resolved_mode == "EXAM" else None,
         server_time=now,
         questions=questions_payload,
     )
@@ -336,11 +384,13 @@ async def get_public_exam_session(exam_id: str, db: AsyncSession = Depends(get_d
 async def grade_guest_submission(
     exam_id: str,
     payload: GuestSubmissionRequest,
+    request: Request,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Grades a guest practice submission against the real published exam in the database,
-    computing the exact score, correct/incorrect counts, accuracy, and detailed solutions.
+    Grades an exam submission against the real published exam in the database.
+    Requires an authenticated student account.
     """
     try:
         parsed_uuid = uuid.UUID(exam_id)
@@ -372,8 +422,10 @@ async def grade_guest_submission(
     incorrect_count = 0
     unattempted_count = 0
 
+    is_practice = (payload.mode and str(payload.mode).upper() == "PRACTICE") or exam.exam_type == "TOPIC_PRACTICE"
+    resolved_mode = "PRACTICE" if is_practice else "EXAM"
     pos_mark = exam.positive_marks_per_question
-    neg_mark = exam.negative_marks_per_question
+    neg_mark = Decimal("0.00") if is_practice else exam.negative_marks_per_question
     raw_score = Decimal("0.00")
 
     review_questions: List[QuestionReviewDetail] = []
@@ -448,6 +500,7 @@ async def grade_guest_submission(
         exam_title_en=exam.title_en,
         exam_title_bn=exam.title_bn,
         status="SUBMITTED",
+        attempt_mode=resolved_mode,
         score=max(Decimal("0.00"), raw_score),
         total_marks=exam.total_marks,
         total_questions=total_questions,
@@ -456,9 +509,11 @@ async def grade_guest_submission(
         incorrect_count=incorrect_count,
         unattempted_count=unattempted_count,
         accuracy_percentage=accuracy.quantize(Decimal("0.01")),
-        rank=1,
-        total_candidates=1,
-        percentile=Decimal("100.00"),
+        positive_marks_per_question=pos_mark,
+        negative_marks_per_question=neg_mark,
+        rank=None if is_practice else 1,
+        total_candidates=None if is_practice else 1,
+        percentile=None if is_practice else Decimal("100.00"),
         started_at=payload.started_at or now - timedelta(seconds=max(30, payload.time_taken_seconds)),
         submitted_at=now,
         time_taken_seconds=payload.time_taken_seconds,

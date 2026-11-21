@@ -19,6 +19,8 @@ import {
   Loader2,
   Star,
   Edit2,
+  Radio,
+  Calendar,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -35,6 +37,47 @@ interface AdminMockEditorProps {
   isEditingExisting?: boolean;
   onSaveSuccess: (createdOrUpdatedExam: any) => void;
   onCancel: () => void;
+}
+
+// Converts an ISO UTC date string (or Date object) into YYYY-MM-DDTHH:mm local datetime string in Asia/Kolkata
+export function formatToKolkataDatetimeLocal(dateInput?: string | Date | null): string {
+  if (!dateInput) return "";
+  try {
+    const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+    if (isNaN(d.getTime())) return "";
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    const parts = formatter.formatToParts(d);
+    const y = parts.find((p) => p.type === "year")?.value;
+    const m = parts.find((p) => p.type === "month")?.value;
+    const day = parts.find((p) => p.type === "day")?.value;
+    let hour = parts.find((p) => p.type === "hour")?.value || "00";
+    if (hour === "24") hour = "00";
+    const min = parts.find((p) => p.type === "minute")?.value || "00";
+    return `${y}-${m}-${day}T${hour}:${min}`;
+  } catch {
+    return "";
+  }
+}
+
+// Converts a YYYY-MM-DDTHH:mm datetime-local string (IST) into an ISO-8601 UTC string
+export function parseKolkataInputToISO(inputVal?: string | null): string | null {
+  if (!inputVal || !inputVal.trim()) return null;
+  const s = inputVal.trim();
+  if (s.includes("Z") || s.includes("+") || s.lastIndexOf("-") > 7) {
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  const formatted = s.length === 16 ? `${s}:00+05:30` : s.length === 19 ? `${s}+05:30` : `${s}+05:30`;
+  const d = new Date(formatted);
+  return isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 export function AdminMockEditor({
@@ -54,8 +97,8 @@ export function AdminMockEditor({
 
   const [formData, setFormData] = useState<MockTestFormData>({
     id: initialData?.id,
-    title_en: initialData?.title_en || "WBCS 2025 Speed Drill",
-    title_bn: initialData?.title_bn || "ডব্লিউবিসিএস ২০২৫ স্পিড ড্রিল",
+    title_en: initialData?.title_en || "",
+    title_bn: initialData?.title_bn || "",
     category_slug: initialCategorySlugs[0] || "wbcs",
     category_slugs: initialCategorySlugs,
     is_featured: initialData?.is_featured ?? false,
@@ -63,7 +106,7 @@ export function AdminMockEditor({
     description_en: initialData?.description_en || "",
     description_bn: initialData?.description_bn || "",
     subject: initialData?.subject || "Math",
-    chapter: initialData?.chapter || "Compound Interest",
+    chapter: initialData?.chapter || "",
     suitable_for: initialData?.suitable_for || [
       "WBCS Prelims",
       "WBPSC Clerkship",
@@ -77,6 +120,14 @@ export function AdminMockEditor({
     pass_percentage: initialData?.pass_percentage || 40,
     is_published: initialData?.is_published ?? true,
     is_free: initialData?.is_free ?? true,
+    is_scheduled_event: initialData?.is_scheduled_event ?? false,
+    scheduled_start_at: initialData?.scheduled_start_at
+      ? formatToKolkataDatetimeLocal(initialData.scheduled_start_at)
+      : "",
+    scheduled_end_at: initialData?.scheduled_end_at
+      ? formatToKolkataDatetimeLocal(initialData.scheduled_end_at)
+      : "",
+    syllabus_notes: initialData?.syllabus_notes || "",
   });
 
   // Staged Questions
@@ -436,18 +487,33 @@ export function AdminMockEditor({
         localStorage.setItem("admin_gemini_api_key", geminiApiKey.trim());
       }
 
-      const res = await fetch(`${getApiBaseUrl()}/admin/ai/extract-pdf`, {
+      let extracted: QuestionRow[] = [];
+      // Primary: OpenAI gpt-4o-mini chunked bilingual parser preview
+      const previewRes = await fetch(`${getApiBaseUrl()}/admin/ingest-pdf/preview`, {
         method: "POST",
-        headers,
+        headers: { Authorization: `Bearer ${token}` },
         body: uploadFormData,
       });
 
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || "Failed to extract questions from PDF.");
+      if (previewRes.ok) {
+        const previewData = await previewRes.json();
+        extracted = previewData.questions || [];
+      } else {
+        // Fallback to extract-pdf endpoint
+        const res = await fetch(`${getApiBaseUrl()}/admin/ai/extract-pdf`, {
+          method: "POST",
+          headers,
+          body: uploadFormData,
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Failed to extract questions from PDF.");
+        }
+
+        extracted = await res.json();
       }
 
-      const extracted: QuestionRow[] = await res.json();
       const sanitized = sanitizeQuestionsByLanguageMode(extracted, selectedLanguageMode);
       setStagedQuestions(sanitized);
 
@@ -465,9 +531,12 @@ export function AdminMockEditor({
         duration_minutes: Math.max(15, Math.round(sanitized.length * 1.2)),
       }));
 
+      const reviewCount = sanitized.filter((q) => q.needs_review).length;
       setStatusMsg({
         type: "success",
-        text: `AI extracted ${sanitized.length} questions from "${file.name}" in ${selectedLanguageMode} mode!`,
+        text: `AI extracted ${sanitized.length} questions from "${file.name}"!${
+          reviewCount > 0 ? ` (${reviewCount} flagged for review)` : " Verified bilingual."
+        }`,
       });
     } catch (err: any) {
       setStatusMsg({
@@ -650,12 +719,52 @@ export function AdminMockEditor({
       return;
     }
 
-    if (stagedQuestions.length === 0) {
+    if (publishLive && stagedQuestions.length === 0) {
       setStatusMsg({
         type: "error",
-        text: "Please import or add at least 1 question to the mock test before publishing.",
+        text: "Please add or import at least 1 question before publishing this mock test live.",
       });
       return;
+    }
+
+    // Validation for scheduled live event
+    let startIso: string | null = null;
+    let endIso: string | null = null;
+
+    if (formData.is_scheduled_event) {
+      if (!formData.scheduled_start_at || !formData.scheduled_start_at.trim()) {
+        setStatusMsg({
+          type: "error",
+          text: "Live Window Start date and time is required when 'Schedule as Live Event' is enabled.",
+        });
+        return;
+      }
+      if (!formData.scheduled_end_at || !formData.scheduled_end_at.trim()) {
+        setStatusMsg({
+          type: "error",
+          text: "Live Window End date and time is required when 'Schedule as Live Event' is enabled.",
+        });
+        return;
+      }
+
+      startIso = parseKolkataInputToISO(formData.scheduled_start_at);
+      endIso = parseKolkataInputToISO(formData.scheduled_end_at);
+
+      if (!startIso || !endIso) {
+        setStatusMsg({
+          type: "error",
+          text: "Invalid start or end date/time format. Please select valid dates.",
+        });
+        return;
+      }
+
+      if (new Date(endIso).getTime() <= new Date(startIso).getTime()) {
+        setStatusMsg({
+          type: "error",
+          text: "Live Window End time must be later than Live Window Start time.",
+        });
+        return;
+      }
     }
 
     setIsProcessing(true);
@@ -673,6 +782,10 @@ export function AdminMockEditor({
         category_slugs: selectedCategories,
         is_published: publishLive,
         is_featured: formData.is_featured ?? false,
+        is_scheduled_event: Boolean(formData.is_scheduled_event),
+        scheduled_start_at: formData.is_scheduled_event ? startIso : null,
+        scheduled_end_at: formData.is_scheduled_event ? endIso : null,
+        syllabus_notes: formData.syllabus_notes || null,
         questions: stagedQuestions,
       };
 
@@ -929,50 +1042,50 @@ export function AdminMockEditor({
         className="hidden"
       />
 
-      {/* Top Navigation & Status Bar: High Contrast Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 text-white p-4 rounded-2xl border-2 border-slate-800 shadow-md">
+      {/* Top Navigation & Status Bar: Clean White Sticky Toolbar */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white border border-slate-200 shadow-sm p-4 rounded-2xl sticky top-2 z-30">
         <div className="flex items-center space-x-3">
           <button
             type="button"
             onClick={onCancel}
-            className="text-xs font-black text-amber-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-xl border border-slate-700 transition-colors flex items-center space-x-1"
+            className="text-xs font-black text-slate-700 hover:text-slate-950 bg-slate-100 hover:bg-slate-200 px-3.5 py-2 rounded-xl border border-slate-300 transition-colors flex items-center space-x-1 cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-4 h-4 mr-1" />
             Back to Catalog
           </button>
 
-          <div className="h-6 w-px bg-slate-700" />
+          <div className="h-6 w-px bg-slate-200 shrink-0" />
 
           <div>
-            <h1 className="text-base font-black text-white">
+            <h1 className="text-base font-black text-slate-900">
               {isEditingExisting ? "Edit Mock Test" : "Create New Mock Test"}
             </h1>
-            <p className="text-xs text-slate-300 font-medium">
+            <p className="text-xs text-slate-500 font-medium">
               Establish metadata, import bilingual questions, and publish.
             </p>
           </div>
         </div>
 
-        {/* Action Buttons with High-Contrast Highlight Colors */}
-        <div className="flex items-center space-x-3">
+        {/* Action Buttons (Right-aligned on desktop) */}
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 md:justify-end">
           <button
             type="button"
             disabled={isProcessing || stagedQuestions.length === 0}
             onClick={handleTriggerAiPreGeneration}
-            className="text-xs font-black bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-2 border-indigo-300 px-3.5 py-2 rounded-xl transition-all shadow-xs flex items-center space-x-1.5 disabled:opacity-50"
+            className="text-xs font-black bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-2 border-indigo-200 px-3.5 py-2 rounded-xl transition-all shadow-xs flex items-center space-x-1.5 disabled:opacity-50 cursor-pointer"
             title="Generates step-by-step derivations and automatically fills missing bilingual translations"
           >
             <Sparkles className="w-4 h-4 text-indigo-600" />
-            <span>✨ Run AI (Generate Solutions & Missing Translations)</span>
+            <span>Run AI (Generate Solutions &amp; Missing Translations)</span>
           </button>
 
           <button
             type="button"
             disabled={isProcessing}
             onClick={() => handleFormSubmit(false)}
-            className="text-xs font-black bg-amber-100 hover:bg-amber-200 text-amber-950 border-2 border-amber-400 px-4 py-2 rounded-xl transition-all shadow-xs flex items-center space-x-1.5"
+            className="text-xs font-black bg-slate-100 hover:bg-slate-200 text-slate-800 border-2 border-slate-300 px-4 py-2 rounded-xl transition-all shadow-xs flex items-center space-x-1.5 cursor-pointer"
           >
-            <Save className="w-4 h-4 text-amber-900" />
+            <Save className="w-4 h-4 text-slate-600" />
             <span>Save as Draft</span>
           </button>
 
@@ -980,7 +1093,7 @@ export function AdminMockEditor({
             type="button"
             disabled={isProcessing}
             onClick={() => handleFormSubmit(true)}
-            className="text-xs font-black bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-2 rounded-xl transition-all shadow-md flex items-center space-x-1.5"
+            className="text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2 rounded-xl transition-all shadow-sm flex items-center space-x-1.5 cursor-pointer"
           >
             <CheckCircle className="w-4 h-4 stroke-[2.5]" />
             <span>Publish Mock Test Live</span>
@@ -1039,8 +1152,8 @@ export function AdminMockEditor({
               required
               value={formData.title_en}
               onChange={(e) => setFormData({ ...formData, title_en: e.target.value })}
-              placeholder="e.g. WBCS Prelims 2025 Speed Drill"
-              className="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl focus:border-blue-600 focus:ring-2 focus:ring-blue-600 bg-white text-slate-950"
+              placeholder="e.g. WBCS Prelims 2026 Speed Drill"
+              className="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600 bg-white text-slate-950"
             />
           </div>
 
@@ -1054,8 +1167,8 @@ export function AdminMockEditor({
               dir="ltr"
               value={formData.title_bn}
               onChange={(e) => setFormData({ ...formData, title_bn: e.target.value })}
-              placeholder="যেমন: ডব্লিউবিসিএস প্রিলিমস ২০২৫ স্পিড ড্রিল"
-              className="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl font-bengali leading-[1.68] focus:border-blue-600 focus:ring-2 focus:ring-blue-600 bg-white text-slate-950"
+              placeholder="যেমন: ডব্লিউবিসিএস প্রিলিমস ২০২৬ ফুল মক টেস্ট ১"
+              className="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl font-bengali leading-[1.68] focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600 bg-white text-slate-950"
             />
           </div>
         </div>
@@ -1086,7 +1199,7 @@ export function AdminMockEditor({
               type="text"
               value={formData.chapter || ""}
               onChange={(e) => setFormData({ ...formData, chapter: e.target.value })}
-              placeholder="e.g. Compound Interest"
+              placeholder="e.g. Compound Interest or Full Syllabus"
               className="w-full px-3 py-2 text-xs font-bold border-2 border-slate-300 rounded-lg bg-white text-slate-950 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
             />
           </div>
@@ -1113,7 +1226,7 @@ export function AdminMockEditor({
           />
         </div>
 
-        {/* Exam Parameters: Duration, Marks, Negative, Visibility, Front Page Feature */}
+        {/* Exam Parameters: Duration, Total Marks, Positive, Negative, Feature */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
           <div>
             <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1">
@@ -1147,6 +1260,30 @@ export function AdminMockEditor({
 
           <div>
             <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1">
+              Positive Mark / Question
+            </label>
+            <input
+              type="number"
+              step="0.5"
+              min="0.5"
+              value={formData.positive_marks_per_question ?? 1.0}
+              onChange={(e) => {
+                const pos = parseFloat(e.target.value) || 1.0;
+                setFormData({
+                  ...formData,
+                  positive_marks_per_question: pos,
+                  total_marks:
+                    stagedQuestions.length > 0
+                      ? stagedQuestions.length * pos
+                      : formData.total_marks,
+                });
+              }}
+              className="w-full px-3 py-2 text-xs font-black border-2 border-slate-300 rounded-lg bg-white text-slate-950 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1">
               Negative Mark / Question
             </label>
             <input
@@ -1159,28 +1296,8 @@ export function AdminMockEditor({
                   negative_marks_per_question: parseFloat(e.target.value) || 0,
                 })
               }
-              className="w-full px-3 py-2 text-xs font-black border-2 border-slate-300 rounded-lg bg-white text-rose-700"
+              className="w-full px-3 py-2 text-xs font-black border-2 border-slate-300 rounded-lg bg-white text-slate-950 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
             />
-          </div>
-
-          <div>
-            <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1">
-              Live Visibility
-            </label>
-            <select
-              value={formData.is_published ? "true" : "false"}
-              onChange={(e) =>
-                setFormData({ ...formData, is_published: e.target.value === "true" })
-              }
-              className={`w-full px-3 py-2 text-xs font-black border-2 rounded-lg ${
-                formData.is_published
-                  ? "bg-emerald-100 text-emerald-950 border-emerald-500"
-                  : "bg-amber-100 text-amber-950 border-amber-500"
-              }`}
-            >
-              <option value="true">PUBLISH LIVE</option>
-              <option value="false">SAVE AS DRAFT</option>
-            </select>
           </div>
 
           <div>
@@ -1207,6 +1324,108 @@ export function AdminMockEditor({
               />
               <span>{formData.is_featured ? "FEATURED" : "STANDARD"}</span>
             </button>
+          </div>
+
+          {/* Live & Scheduled Event Controls */}
+          <div className="col-span-2 sm:col-span-5 pt-3 border-t-2 border-slate-200 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div>
+                <label className="text-xs font-black text-slate-950 uppercase tracking-wide flex items-center gap-1.5">
+                  <Radio className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Schedule as Live Event (Weekend Coaching / Mega Mock)</span>
+                </label>
+                <p className="text-[11px] text-slate-500 font-medium">
+                  When enabled, this mock appears in the /live-tests arena with a live countdown and 100% free live entry.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={formData.is_scheduled_event}
+                onClick={() =>
+                  setFormData({
+                    ...formData,
+                    is_scheduled_event: !formData.is_scheduled_event,
+                  })
+                }
+                className={`px-3 py-1.5 text-xs font-bold rounded-xl flex items-center gap-2.5 transition-all border cursor-pointer shrink-0 ${
+                  formData.is_scheduled_event
+                    ? "bg-rose-50 border-rose-300 text-rose-900 shadow-xs"
+                    : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <span className="text-xs font-bold">
+                  {formData.is_scheduled_event ? "On — Scheduled Live Event" : "Off — Regular On-Demand Mock"}
+                </span>
+                <span
+                  className={`w-9 h-5 rounded-full transition-colors relative flex items-center p-0.5 ${
+                    formData.is_scheduled_event ? "bg-rose-600" : "bg-slate-300"
+                  }`}
+                >
+                  <span
+                    className={`w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                      formData.is_scheduled_event ? "translate-x-4" : "translate-x-0"
+                    }`}
+                  />
+                </span>
+              </button>
+            </div>
+
+            {formData.is_scheduled_event && (
+              <div className="p-4 bg-rose-50/50 border-2 border-rose-200 rounded-xl space-y-3 animate-in fade-in duration-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-black text-slate-900 uppercase tracking-wide block mb-1">
+                      Live Window Start (IST) <span className="text-rose-600 font-extrabold">*</span>
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={formData.scheduled_start_at || ""}
+                      onChange={(e) =>
+                        setFormData({ ...formData, scheduled_start_at: e.target.value })
+                      }
+                      className="w-full text-xs font-bold border-2 border-slate-300 rounded-lg p-2.5 focus:border-rose-500 bg-white"
+                    />
+                    <span className="text-[10px] text-slate-500 mt-0.5 block font-medium">
+                      Indian Standard Time (Asia/Kolkata, UTC+05:30)
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-black text-slate-900 uppercase tracking-wide block mb-1">
+                      Live Window End (IST) <span className="text-rose-600 font-extrabold">*</span>
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={formData.scheduled_end_at || ""}
+                      onChange={(e) =>
+                        setFormData({ ...formData, scheduled_end_at: e.target.value })
+                      }
+                      className="w-full text-xs font-bold border-2 border-slate-300 rounded-lg p-2.5 focus:border-rose-500 bg-white"
+                    />
+                    <span className="text-[10px] text-slate-500 mt-0.5 block font-medium">
+                      Window closes &amp; state ranking commences
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-black text-slate-900 uppercase tracking-wide block mb-1">
+                    Weekly Syllabus Breakdown Notes (Shown on countdown card)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={formData.syllabus_notes || ""}
+                    onChange={(e) =>
+                      setFormData({ ...formData, syllabus_notes: e.target.value })
+                    }
+                    placeholder="e.g. Week 4 Live Test: Modern Indian History (1857-1947), Indian Polity Articles 1-51A, Arithmetic Profit & Loss."
+                    className="w-full text-xs font-semibold border-2 border-slate-300 rounded-lg p-2.5 focus:border-rose-500 bg-white"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </Card>
@@ -1283,7 +1502,7 @@ export function AdminMockEditor({
               ) : (
                 <>
                   <Sparkles className="w-4 h-4" />
-                  <span>✨ Translate Missing Languages</span>
+                  <span>Translate Missing Languages</span>
                 </>
               )}
             </button>
@@ -1296,7 +1515,7 @@ export function AdminMockEditor({
               className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm text-xs px-3.5 py-2 rounded-lg flex items-center space-x-1.5 transition-colors cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
-              <span>✨ AI PDF Ingestion</span>
+              <span>AI PDF Ingestion</span>
             </button>
 
             {/* Tertiary Action: Add Question Manually (High-Contrast Outline) */}
@@ -1304,10 +1523,10 @@ export function AdminMockEditor({
               type="button"
               disabled={isProcessing || isTranslating}
               onClick={handleAddQuestionManually}
-              className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium shadow-sm text-xs px-3.5 py-2 rounded-lg flex items-center space-x-1.5 transition-colors"
+              className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium shadow-sm text-xs px-3.5 py-2 rounded-lg flex items-center space-x-1.5 transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>➕ Add Question Manually</span>
+              <span>Add Question Manually</span>
             </button>
           </div>
         </div>
@@ -1320,6 +1539,8 @@ export function AdminMockEditor({
           onBulkDelete={handleBulkDelete}
           onBulkSetDifficulty={handleBulkSetDifficulty}
           onClearAll={() => setStagedQuestions([])}
+          onAddQuestion={handleAddQuestionManually}
+          onImportPdf={() => handleTriggerUpload("PDF")}
         />
       </Card>
 

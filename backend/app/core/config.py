@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "West Bengal Mock Test Platform"
+    PROJECT_NAME: str = "ParikshaGrid"
     API_V1_STR: str = "/api/v1"
     ENVIRONMENT: str = "development"
 
@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     SUPABASE_URL: str = "https://your-project.supabase.co"
     SUPABASE_JWT_SECRET: str = "super-secret-jwt-key-replace-in-production"
     SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SECRET_KEY: str = "super-secret-guest-signing-key-wbpsc-2026"
+
+    # Guest Trial Security & Rate Limiting
+    GUEST_RATE_LIMIT_ENABLED: bool = True
+    GUEST_IP_HOURLY_LIMIT: int = 15  # Max guest trials initiated per IP per hour
+    GUEST_IDENTITY_IP_MINUTE_LIMIT: int = 20  # Max new identities generated per IP per minute
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [

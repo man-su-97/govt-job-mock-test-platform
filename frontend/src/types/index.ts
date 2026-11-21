@@ -42,6 +42,10 @@ export interface ExamListItem {
   is_published: boolean;
   is_free: boolean;
   question_count: number;
+  is_scheduled_event?: boolean;
+  scheduled_start_at?: string | null;
+  scheduled_end_at?: string | null;
+  syllabus_notes?: string | null;
 }
 
 export interface ExamOption {
@@ -77,9 +81,10 @@ export interface AttemptSession {
   attempt_id: string;
   exam_id: string;
   status: "IN_PROGRESS" | "SUBMITTED" | "EXPIRED" | "CANCELLED";
+  attempt_mode?: "EXAM" | "PRACTICE";
   duration_minutes: number;
   started_at: string;
-  expires_at: string;
+  expires_at?: string | null;
   server_time: string;
   questions: ExamQuestionAttempt[];
 }
@@ -94,6 +99,7 @@ export interface QuestionReviewDetail {
   options: ExamOptionReview[];
   user_selected_option_id: string | null;
   is_correct_selection: boolean | null;
+  is_marked_for_review?: boolean;
 }
 
 export interface AttemptResultDetail {
@@ -102,6 +108,7 @@ export interface AttemptResultDetail {
   exam_title_en: string;
   exam_title_bn: string;
   status: string;
+  attempt_mode?: "EXAM" | "PRACTICE";
   score: number;
   total_marks: number;
   total_questions: number;
@@ -110,6 +117,8 @@ export interface AttemptResultDetail {
   incorrect_count: number;
   unattempted_count: number;
   accuracy_percentage: number;
+  positive_marks_per_question?: number;
+  negative_marks_per_question?: number;
   rank?: number | null;
   total_candidates?: number | null;
   percentile?: number | null;
@@ -154,8 +163,9 @@ export interface InProgressAttemptSummary {
   exam_id: string;
   exam_title_en: string;
   exam_title_bn: string;
+  attempt_mode?: "EXAM" | "PRACTICE";
   started_at: string;
-  expires_at: string;
+  expires_at?: string | null;
   answered_count: number;
   total_questions: number;
 }
@@ -166,6 +176,7 @@ export interface RecentAttemptSummary {
   exam_title_en: string;
   exam_title_bn: string;
   status: "SUBMITTED" | "EXPIRED";
+  attempt_mode?: "EXAM" | "PRACTICE";
   submitted_at: string | null;
   score: number | null;
   total_marks: number;

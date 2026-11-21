@@ -96,8 +96,16 @@ function ExamResultContent() {
 
         {/* Loading text feedback */}
         <div className="text-center py-4 space-y-1">
-          <p className="text-xs font-bold text-slate-700">Calculating your All-Bengal Rank...</p>
-          <p className="text-[11px] text-slate-400">Evaluating negative marking and percentile placement</p>
+          <p className="text-xs font-bold text-slate-700">
+            {searchParams.get("mode") === "PRACTICE"
+              ? "Preparing your practice review..."
+              : "Calculating your All-Bengal Rank..."}
+          </p>
+          <p className="text-[11px] text-slate-400">
+            {searchParams.get("mode") === "PRACTICE"
+              ? "Generating step-by-step solutions & explanations"
+              : "Evaluating negative marking and percentile placement"}
+          </p>
         </div>
 
         {/* Action Button Skeletons */}

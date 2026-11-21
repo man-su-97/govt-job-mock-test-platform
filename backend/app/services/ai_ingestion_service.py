@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.services.sheet_parser import get_gemini_api_key, get_openai_api_key, _clean_json_markdown
+from app.services.ai_settings_service import get_active_ai_config
 
 logger = logging.getLogger("ai_ingestion_service")
 
@@ -447,10 +448,13 @@ async def generate_ai_solution(
     Uses OpenAI (gpt-4o-mini) or Gemini 1.5 Flash to generate step-by-step mathematical derivation
     and concept solution in both English and Bengali, preserving LaTeX, formulas, and option justifications.
     """
-    openai_key = get_openai_api_key(explicit_api_key)
-    gemini_key = get_gemini_api_key(explicit_api_key)
+    active_cfg = await get_active_ai_config()
+    api_key = (explicit_api_key or active_cfg.get("api_key") or get_openai_api_key() or get_gemini_api_key() or "").strip()
+    model_name = active_cfg.get("model_name") or "gpt-4o-mini"
+    base_url = (active_cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/")
+    openai_url = f"{base_url}/chat/completions"
 
-    if not openai_key and not gemini_key:
+    if not api_key:
         return {
             "explanation_en": f"Correct Option is {correct_key}. Step-by-step solution derivation is verified.",
             "explanation_bn": f"সঠিক উত্তর হলো অপশন {correct_key}। ধাপে ধাপে বিস্তারিত সমাধান প্রক্রিয়া যাচাইকৃত।",
@@ -477,14 +481,13 @@ async def generate_ai_solution(
     )
 
     # Provider 1: OpenAI gpt-4o-mini
-    if openai_key:
-        openai_url = "https://api.openai.com/v1/chat/completions"
+    if api_key:
         openai_headers = {
-            "Authorization": f"Bearer {openai_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
         openai_payload = {
-            "model": "gpt-4o-mini",
+            "model": model_name,
             "messages": [
                 {
                     "role": "system",
@@ -576,11 +579,15 @@ async def generate_ai_solution_and_bilingual_fill(
         "translated_options_bn": None,
     }
 
-    openai_key = get_openai_api_key(explicit_api_key)
-    gemini_key = get_gemini_api_key(explicit_api_key)
+    active_cfg = await get_active_ai_config()
+    api_key = (explicit_api_key or active_cfg.get("api_key") or get_openai_api_key() or get_gemini_api_key() or "").strip()
 
-    if not openai_key and not gemini_key:
+    if not api_key:
         return fallback
+
+    model_name = active_cfg.get("model_name") or "gpt-4o-mini"
+    base_url = (active_cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/")
+    openai_url = f"{base_url}/chat/completions"
 
     opts_lines = []
     for opt in sorted(options_data, key=lambda o: o.get("key", "A")):
@@ -624,15 +631,14 @@ async def generate_ai_solution_and_bilingual_fill(
         "}"
     )
 
-    # Provider 1: OpenAI (gpt-4o-mini optimized for low-cost token budget)
-    if openai_key:
-        openai_url = "https://api.openai.com/v1/chat/completions"
+    # Provider 1: OpenAI-compatible (OpenAI / Gemini / OpenRouter)
+    if api_key:
         openai_headers = {
-            "Authorization": f"Bearer {openai_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
         openai_payload = {
-            "model": "gpt-4o-mini",
+            "model": model_name,
             "messages": [
                 {
                     "role": "system",
@@ -718,11 +724,15 @@ async def translate_exam_question_bilingual(
         "translated_options_bn": None,
     }
 
-    openai_key = get_openai_api_key(explicit_api_key)
-    gemini_key = get_gemini_api_key(explicit_api_key)
+    active_cfg = await get_active_ai_config()
+    api_key = (explicit_api_key or active_cfg.get("api_key") or get_openai_api_key() or get_gemini_api_key() or "").strip()
 
-    if not openai_key and not gemini_key:
+    if not api_key:
         return fallback
+
+    model_name = active_cfg.get("model_name") or "gpt-4o-mini"
+    base_url = (active_cfg.get("base_url") or "https://api.openai.com/v1").rstrip("/")
+    openai_url = f"{base_url}/chat/completions"
 
     opts_lines = []
     for opt in sorted(options_data, key=lambda o: o.get("key", "A")):
@@ -755,14 +765,13 @@ async def translate_exam_question_bilingual(
         "}"
     )
 
-    if openai_key:
-        openai_url = "https://api.openai.com/v1/chat/completions"
+    if api_key:
         openai_headers = {
-            "Authorization": f"Bearer {openai_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
         openai_payload = {
-            "model": "gpt-4o-mini",
+            "model": model_name,
             "messages": [
                 {
                     "role": "system",

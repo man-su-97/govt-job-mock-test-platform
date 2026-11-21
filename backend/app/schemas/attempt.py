@@ -9,6 +9,7 @@ from app.schemas.question import QuestionOptionPublic, QuestionReviewDetail
 
 class AttemptStartRequest(BaseModel):
     exam_id: Union[uuid.UUID, str]
+    mode: Optional[str] = "EXAM"
 
 
 class SavedAnswerState(BaseModel):
@@ -32,9 +33,10 @@ class AttemptStartResponse(BaseModel):
     attempt_id: uuid.UUID
     exam_id: uuid.UUID
     status: str
+    attempt_mode: str = "EXAM"
     duration_minutes: int
     started_at: datetime
-    expires_at: datetime
+    expires_at: Optional[datetime] = None
     server_time: datetime
     questions: List[QuestionInAttempt]
 
@@ -62,6 +64,7 @@ class AttemptSubmitRequest(BaseModel):
 class AttemptSubmitResponse(BaseModel):
     attempt_id: uuid.UUID
     status: str
+    attempt_mode: str = "EXAM"
     submitted_at: datetime
     score: Decimal
     total_marks: Decimal
@@ -71,6 +74,8 @@ class AttemptSubmitResponse(BaseModel):
     incorrect_count: int
     unattempted_count: int
     accuracy_percentage: Decimal
+    positive_marks_per_question: Optional[Decimal] = None
+    negative_marks_per_question: Optional[Decimal] = None
     rank: Optional[int] = None
     total_candidates: Optional[int] = None
     percentile: Optional[Decimal] = None
@@ -82,6 +87,7 @@ class AttemptResultDetailResponse(BaseModel):
     exam_title_en: str
     exam_title_bn: str
     status: str
+    attempt_mode: str = "EXAM"
     score: Decimal
     total_marks: Decimal
     total_questions: int
@@ -90,6 +96,8 @@ class AttemptResultDetailResponse(BaseModel):
     incorrect_count: int
     unattempted_count: int
     accuracy_percentage: Decimal
+    positive_marks_per_question: Optional[Decimal] = None
+    negative_marks_per_question: Optional[Decimal] = None
     rank: Optional[int] = None
     total_candidates: Optional[int] = None
     percentile: Optional[Decimal] = None
@@ -104,8 +112,9 @@ class InProgressAttemptSummary(BaseModel):
     exam_id: uuid.UUID
     exam_title_en: str
     exam_title_bn: str
+    attempt_mode: str = "EXAM"
     started_at: datetime
-    expires_at: datetime
+    expires_at: Optional[datetime] = None
     answered_count: int
     total_questions: int
 
@@ -116,6 +125,7 @@ class RecentAttemptSummary(BaseModel):
     exam_title_en: str
     exam_title_bn: str
     status: str
+    attempt_mode: str = "EXAM"
     submitted_at: Optional[datetime] = None
     score: Optional[Decimal] = None
     total_marks: Decimal
@@ -126,8 +136,8 @@ class DashboardSummaryResponse(BaseModel):
     in_progress: Optional[InProgressAttemptSummary] = None
     recent_attempts: List[RecentAttemptSummary] = []
     monthly_attempts_used: int
-    monthly_free_quota: int = 20
-    mock_credits: int = 20
+    monthly_free_quota: int = 25
+    mock_credits: int = 25
 
 
 # ── Detailed Test History & Mistake Notebook ────────────────────────────────
@@ -136,6 +146,7 @@ class TestHistoryItem(BaseModel):
     exam_id: uuid.UUID
     exam_title_en: str
     exam_title_bn: str
+    attempt_mode: str = "EXAM"
     subject: Optional[str] = None
     chapter: Optional[str] = None
     status: str
@@ -237,6 +248,7 @@ class GuestAnswerRecord(BaseModel):
 
 class GuestAttemptClaimRequest(BaseModel):
     exam_id: str
+    mode: Optional[str] = "PRACTICE"
     time_taken_seconds: int = 0
     answers: List[GuestAnswerRecord] = []
     started_at: Optional[datetime] = None
@@ -244,7 +256,9 @@ class GuestAttemptClaimRequest(BaseModel):
 
 
 class GuestSubmissionRequest(BaseModel):
+    exam_id: Optional[str] = None
     time_taken_seconds: int = 0
+    mode: Optional[str] = "PRACTICE"
     answers: List[GuestAnswerRecord] = []
     started_at: Optional[datetime] = None
     submitted_at: Optional[datetime] = None
@@ -253,6 +267,7 @@ class GuestSubmissionRequest(BaseModel):
 class GuestAttemptClaimResponse(BaseModel):
     attempt_id: uuid.UUID
     exam_id: uuid.UUID
+    attempt_mode: str = "PRACTICE"
     score: Decimal
     total_marks: Decimal
     accuracy_percentage: Decimal

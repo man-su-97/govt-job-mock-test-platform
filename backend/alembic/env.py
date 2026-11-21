@@ -48,19 +48,34 @@ config.set_main_option("sqlalchemy.url", raw_url)
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode."""
     url = config.get_main_option("sqlalchemy.url")
-    context.configure(
-        url=url,
-        target_metadata=target_metadata,
-        literal_binds=True,
-        dialect_opts={"paramstyle": "named"},
-    )
+    x_args = context.get_x_argument(as_dictionary=True)
+    target_schema = x_args.get("schema") or os.environ.get("ALEMBIC_SCHEMA")
+    configure_kwargs = {
+        "url": url,
+        "target_metadata": target_metadata,
+        "literal_binds": True,
+        "dialect_opts": {"paramstyle": "named"},
+    }
+    if target_schema:
+        configure_kwargs["version_table_schema"] = target_schema
+
+    context.configure(**configure_kwargs)
 
     with context.begin_transaction():
         context.run_migrations()
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    x_args = context.get_x_argument(as_dictionary=True)
+    target_schema = x_args.get("schema") or os.environ.get("ALEMBIC_SCHEMA")
+    if target_schema:
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            version_table_schema=target_schema,
+        )
+    else:
+        context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
         context.run_migrations()
@@ -73,6 +88,11 @@ async def run_async_migrations() -> None:
         alembic_connect_args["ssl"] = "require"
     if any(p in raw_url.lower() for p in ["supabase", "pooler.supabase.com", ":6543", "pgbouncer=true"]):
         alembic_connect_args["statement_cache_size"] = 0
+
+    x_args = context.get_x_argument(as_dictionary=True)
+    target_schema = x_args.get("schema") or os.environ.get("ALEMBIC_SCHEMA")
+    if target_schema:
+        alembic_connect_args["server_settings"] = {"search_path": target_schema}
 
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),

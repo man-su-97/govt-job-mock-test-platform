@@ -18,6 +18,8 @@ import {
   UserCheck,
   Languages,
   BookOpen,
+  Bookmark,
+  Target,
 } from "lucide-react";
 import { AttemptResultDetail } from "@/types";
 import { Card } from "@/components/ui/Card";
@@ -36,8 +38,12 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
   isGuest = false,
 }) => {
   const router = useRouter();
-  const [filter, setFilter] = useState<"ALL" | "INCORRECT" | "CORRECT" | "UNATTEMPTED">("ALL");
+  type FilterType = "ALL" | "INCORRECT" | "CORRECT" | "NOT_ANSWERED" | "MARKED_FOR_REVIEW";
+  const [filter, setFilter] = useState<FilterType>("ALL");
   const [lang, setLang] = useState<"bn" | "en">("bn");
+
+  // Determine whether this attempt is an unranked self-paced practice drill
+  const isPractice = result.attempt_mode === "PRACTICE" || result.rank == null;
 
   // Track expanded question indices; auto-expand all INCORRECT questions on initial mount
   const [expandedIndices, setExpandedIndices] = useState<Set<number>>(new Set());
@@ -46,7 +52,7 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
     // Auto-expand all questions answered incorrectly for immediate learning review
     const initialExpanded = new Set<number>();
     result.questions.forEach((q, idx) => {
-      if (q.is_correct_selection === false) {
+      if (q.user_selected_option_id !== null && q.is_correct_selection === false) {
         initialExpanded.add(idx);
       }
     });
@@ -79,10 +85,15 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
   const [claimError, setClaimError] = useState<string | null>(null);
   const [claimSuccess, setClaimSuccess] = useState(false);
 
+  const markedForReviewCount = result.questions.filter((q) => Boolean(q.is_marked_for_review)).length;
+  const hasMarkedForReview = markedForReviewCount > 0;
+
   const filteredQuestions = result.questions.filter((q) => {
-    if (filter === "CORRECT") return q.is_correct_selection === true;
-    if (filter === "INCORRECT") return q.is_correct_selection === false;
-    if (filter === "UNATTEMPTED") return q.user_selected_option_id === null;
+    const isAnswered = q.user_selected_option_id !== null;
+    if (filter === "CORRECT") return isAnswered && q.is_correct_selection === true;
+    if (filter === "INCORRECT") return isAnswered && q.is_correct_selection === false;
+    if (filter === "NOT_ANSWERED") return !isAnswered;
+    if (filter === "MARKED_FOR_REVIEW") return Boolean(q.is_marked_for_review);
     return true;
   });
 
@@ -175,13 +186,15 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-0.5">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-100 flex items-center gap-1">
-                <Trophy className="w-3.5 h-3.5" /> Practice Drill Completed
+                <Trophy className="w-3.5 h-3.5" /> {isPractice ? "Practice Drill Completed" : "Guest Mock Completed"}
               </span>
               <h2 className="text-sm font-extrabold text-white">
                 Save Score &amp; Mistakes to My Profile
               </h2>
               <p className="text-xs text-amber-100 leading-snug">
-                Track your All-Bengal rank, bookmark wrong answers to your Mistakes Notebook, and view progress over time.
+                {isPractice
+                  ? "Save your answers to your Mistakes Notebook and track your subject progress over time."
+                  : "Track your All-Bengal rank, bookmark wrong answers to your Mistakes Notebook, and view progress over time."}
               </p>
             </div>
             <Sparkles className="w-8 h-8 text-amber-200 flex-shrink-0" />
@@ -209,15 +222,58 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
 
         {/* Hero Top: Rank & Percentile Badge */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800/90 border border-slate-700/60 text-xs font-extrabold text-amber-300">
-            <Trophy className="w-4 h-4 text-amber-400" />
-            <span>
-              All-Bengal Rank #{result.rank || 1} of {result.total_candidates || 1}
-            </span>
-            <span className="text-slate-400">·</span>
-            <span className="text-emerald-400">
-              Top {result.percentile != null ? result.percentile : 100}%
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {isPractice ? (
+              <div
+                data-testid="scorecard-practice-badge"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/80 border border-emerald-700/60 text-xs font-extrabold text-emerald-300"
+              >
+                <Target className="w-4 h-4 text-emerald-400" />
+                <span>Practice Mode — Self-Paced Learning</span>
+                <span className="text-emerald-500/60">·</span>
+                <span className="text-emerald-400 font-medium">Unranked</span>
+              </div>
+            ) : (
+              <div
+                data-testid="scorecard-rank-badge"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800/90 border border-slate-700/60 text-xs font-extrabold text-amber-300"
+              >
+                <Trophy className="w-4 h-4 text-amber-400" />
+                <span>
+                  All-Bengal Rank #{result.rank || 1} of {result.total_candidates || 1}
+                </span>
+                {result.percentile != null && (
+                  <>
+                    <span className="text-slate-400">·</span>
+                    <span className="text-emerald-400">
+                      Top {result.percentile}%
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+
+            {isPractice ? (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 border border-slate-700/60 text-xs font-semibold text-emerald-400">
+                <span className="text-slate-400">Marking:</span>
+                <span className="font-bold">+{Number(result.positive_marks_per_question ?? 1).toFixed(2)}</span>
+                <span className="text-slate-500">/</span>
+                <span className="font-bold text-emerald-400">0.00 (No Negative)</span>
+              </div>
+            ) : (
+              (result.positive_marks_per_question != null || result.negative_marks_per_question != null) && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 border border-slate-700/60 text-xs font-semibold text-slate-300">
+                  <span className="text-slate-400">Marking:</span>
+                  <span className="text-emerald-400 font-bold">
+                    +{Number(result.positive_marks_per_question ?? 1).toFixed(2)}
+                  </span>
+                  <span className="text-slate-500">/</span>
+                  <span className="text-rose-400 font-bold">
+                    -{Number(result.negative_marks_per_question ?? 0).toFixed(2)}
+                  </span>
+                </div>
+              )
+            )}
           </div>
 
           <div className="text-[11px] text-slate-400 font-semibold">
@@ -282,7 +338,7 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
               {result.unattempted_count}
             </span>
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Skipped
+              Not Answered
             </span>
           </div>
 
@@ -336,23 +392,27 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
 
         {/* Filter Tabs */}
         <div className="flex space-x-1.5 overflow-x-auto no-scrollbar pb-1">
-          {(["ALL", "INCORRECT", "CORRECT", "UNATTEMPTED"] as const).map((tab) => (
+          {(
+            [
+              { id: "ALL", label: `All (${result.questions.length})` },
+              { id: "INCORRECT", label: `Incorrect (${result.incorrect_count})` },
+              { id: "CORRECT", label: `Correct (${result.correct_count})` },
+              { id: "NOT_ANSWERED", label: `Not Answered (${result.unattempted_count})` },
+              ...(hasMarkedForReview
+                ? [{ id: "MARKED_FOR_REVIEW", label: `Marked for Review (${markedForReviewCount})` }]
+                : []),
+            ] as { id: FilterType; label: string }[]
+          ).map((tab) => (
             <button
-              key={tab}
-              onClick={() => setFilter(tab)}
+              key={tab.id}
+              onClick={() => setFilter(tab.id)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors min-h-[38px] ${
-                filter === tab
+                filter === tab.id
                   ? "bg-slate-900 text-white shadow-xs"
                   : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
               }`}
             >
-              {tab === "ALL"
-                ? `All (${result.questions.length})`
-                : tab === "INCORRECT"
-                ? `Incorrect (${result.incorrect_count})`
-                : tab === "CORRECT"
-                ? `Correct (${result.correct_count})`
-                : `Skipped (${result.unattempted_count})`}
+              {tab.label}
             </button>
           ))}
         </div>
@@ -362,14 +422,19 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
       <div className="space-y-3.5">
         {filteredQuestions.map((q, idx) => {
           const isExpanded = expandedIndices.has(idx);
-          const statusIcon =
-            q.is_correct_selection === true ? (
-              <CheckCircle className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-            ) : q.is_correct_selection === false ? (
-              <XCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
-            ) : (
-              <MinusCircle className="w-4 h-4 text-slate-400 flex-shrink-0" />
-            );
+          const isAnswered = q.user_selected_option_id !== null;
+          const isCorrect = isAnswered && q.is_correct_selection === true;
+          const isIncorrect = isAnswered && q.is_correct_selection === false;
+          const isNotAnswered = !isAnswered;
+          const isMarkedForReview = Boolean(q.is_marked_for_review);
+
+          const statusIcon = isCorrect ? (
+            <CheckCircle className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+          ) : isIncorrect ? (
+            <XCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
+          ) : (
+            <MinusCircle className="w-4 h-4 text-slate-400 flex-shrink-0" />
+          );
 
           return (
             <Card key={q.question_id} className="p-4 space-y-3 shadow-2xs rounded-2xl border-slate-200">
@@ -377,19 +442,30 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
                 className="flex items-start justify-between cursor-pointer select-none"
                 onClick={() => toggleExpand(idx)}
               >
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                   {statusIcon}
                   <span className="text-xs font-bold text-slate-900">
                     Question {q.order_index}
                   </span>
-                  {q.is_correct_selection === false && (
-                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-red-100 text-red-800">
-                      Review Needed
+                  {isCorrect && (
+                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      CORRECT
                     </span>
                   )}
-                  {q.is_correct_selection === true && (
-                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                      Solved
+                  {isIncorrect && (
+                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-red-100 text-red-800">
+                      INCORRECT
+                    </span>
+                  )}
+                  {isNotAnswered && (
+                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                      NOT ANSWERED
+                    </span>
+                  )}
+                  {isMarkedForReview && (
+                    <span className="inline-flex items-center text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                      <Bookmark className="w-3 h-3 text-amber-600 mr-1 flex-shrink-0" />
+                      MARKED FOR REVIEW
                     </span>
                   )}
                 </div>
@@ -415,23 +491,30 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
               <div className="space-y-2 pt-1">
                 {q.options.map((opt) => {
                   const isUserSelection = q.user_selected_option_id === opt.id;
-                  const isCorrect = opt.is_correct;
+                  const isOptionCorrect = Boolean(opt.is_correct);
 
                   let borderStyle = "border-slate-200 bg-white text-slate-800";
                   let badge = null;
 
-                  if (isCorrect) {
+                  if (isUserSelection && isOptionCorrect) {
                     borderStyle = "border-emerald-500 bg-emerald-50 text-emerald-950 font-bold";
                     badge = (
                       <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md ml-auto flex-shrink-0">
-                        Correct Answer
+                        YOUR ANSWER · CORRECT
                       </span>
                     );
-                  } else if (isUserSelection && !isCorrect) {
+                  } else if (isUserSelection && !isOptionCorrect) {
                     borderStyle = "border-red-400 bg-red-50 text-red-950 font-bold";
                     badge = (
                       <span className="text-[10px] font-bold text-red-800 bg-red-100 px-2 py-0.5 rounded-md ml-auto flex-shrink-0">
-                        Your Choice
+                        YOUR ANSWER · INCORRECT
+                      </span>
+                    );
+                  } else if (isOptionCorrect) {
+                    borderStyle = "border-emerald-500 bg-emerald-50 text-emerald-950 font-bold";
+                    badge = (
+                      <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md ml-auto flex-shrink-0">
+                        CORRECT ANSWER
                       </span>
                     );
                   }
@@ -509,7 +592,9 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
             ) : (
               <form onSubmit={handleClaimAttempt} className="space-y-3">
                 <p className="text-xs text-slate-500 leading-snug">
-                  Save your {result.score} score, unlock your All-Bengal ranking, and store questions in your Mistakes Notebook.
+                  {isPractice
+                    ? `Save your ${result.score} score, track your progress, and store questions in your Mistakes Notebook.`
+                    : `Save your ${result.score} score, unlock your All-Bengal ranking, and store questions in your Mistakes Notebook.`}
                 </p>
 
                 {authMode === "SIGNUP" && (

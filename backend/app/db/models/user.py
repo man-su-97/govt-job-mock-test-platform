@@ -1,6 +1,8 @@
 from __future__ import annotations
 import uuid
-from sqlalchemy import Integer, String
+from datetime import datetime
+from typing import Optional
+from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,4 +26,8 @@ class User(Base, TimestampMixin):
         String(128), default="General 2025 Aspirant Batch", nullable=True
     )
     subscription_status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)
-    mock_credits: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    mock_credits: Mapped[int] = mapped_column(Integer, default=25, nullable=False)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

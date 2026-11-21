@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState, useEffect, useCallback } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,14 +14,15 @@ import {
   ShieldCheck,
   Coins,
   Check,
+  CheckCircle2,
   Target,
   ChevronLeft,
   ChevronRight,
+  LogIn,
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { ExamListItem } from "@/types";
 import { SimulatorMode, useExamStore } from "@/stores/exam-store";
-import { useGuestTracker } from "@/hooks/useGuestTracker";
 
 export interface ExamPreStartProps {
   examMeta: Partial<ExamListItem> | null;
@@ -44,8 +45,11 @@ export const ExamPreStart: React.FC<ExamPreStartProps> = ({
 }) => {
   const router = useRouter();
   const language = useExamStore((state) => state.language);
-  const { isLimitExceeded } = useGuestTracker();
-  const isGuestBlocked = !isAuth && isLimitExceeded;
+
+  const isTopicDrill =
+    examMeta?.exam_type === "TOPIC_PRACTICE" ||
+    (examMeta?.duration_minutes !== undefined && examMeta.duration_minutes <= 20 && examMeta.exam_type !== "FULL_MOCK");
+  const isPractice = selectedMode === "PRACTICE" || isTopicDrill;
 
   // Single source of truth for eligible examinations from database categories
   const rawCategories =
@@ -60,7 +64,6 @@ export const ExamPreStart: React.FC<ExamPreStartProps> = ({
       ? rawCategories.map((c, i) => {
           const hasBn = Boolean(c.name_bn && c.name_bn.trim());
           const hasEn = Boolean(c.name_en && c.name_en.trim());
-          // Prioritize actual Bengali name from database
           if (hasBn && hasEn && c.name_bn !== c.name_en) {
             return {
               id: c.id || c.slug || String(i),
@@ -82,7 +85,7 @@ export const ExamPreStart: React.FC<ExamPreStartProps> = ({
         }))
       : [];
 
-  // ── Drag & Scrollable Horizontal Tags Strip State ─────────────────────────
+  // Drag & Scrollable Horizontal Tags Strip State
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isMouseDown, setIsMouseDown] = useState(false);
   const [startX, setStartX] = useState(0);
@@ -90,19 +93,13 @@ export const ExamPreStart: React.FC<ExamPreStartProps> = ({
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
-  const checkScrollability = useCallback(() => {
-    if (!scrollRef.current) return;
-    const { scrollLeft, scrollWidth, clientWidth } = scrollRef.current;
-    setCanScrollLeft(scrollLeft > 2);
-    setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 2);
-  }, []);
-
-  useEffect(() => {
-    checkScrollability();
-    const handleResize = () => checkScrollability();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [eligibleExams, checkScrollability]);
+  const checkScrollability = () => {
+    if (scrollRef.current) {
+      const { scrollLeft, scrollWidth, clientWidth } = scrollRef.current;
+      setCanScrollLeft(scrollLeft > 2);
+      setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 2);
+    }
+  };
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (!scrollRef.current) return;
@@ -120,341 +117,271 @@ export const ExamPreStart: React.FC<ExamPreStartProps> = ({
     checkScrollability();
   };
 
-  const handleMouseUp = () => {
+  const handleMouseUpOrLeave = () => {
     setIsMouseDown(false);
-    checkScrollability();
   };
 
-  const handleMouseLeave = () => {
-    setIsMouseDown(false);
-    checkScrollability();
-  };
-
-  const handleWheel = (e: React.WheelEvent) => {
-    if (!scrollRef.current) return;
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      scrollRef.current.scrollLeft += e.deltaY;
-      checkScrollability();
+  const scrollByAmount = (offset: number) => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollBy({ left: offset, behavior: "smooth" });
+      setTimeout(checkScrollability, 300);
     }
   };
 
-  const scrollByAmount = (amount: number) => {
-    if (!scrollRef.current) return;
-    scrollRef.current.scrollBy({ left: amount, behavior: "smooth" });
-    setTimeout(checkScrollability, 300);
-  };
-
   return (
-    <div className="min-h-screen flex flex-col justify-center items-center p-3 sm:p-4 md:p-6 bg-slate-100 select-none w-full">
-      <Card className="max-w-[600px] w-full p-4 sm:p-6 md:p-7 bg-white shadow-xl border border-slate-200 rounded-2xl sm:rounded-app space-y-4 sm:space-y-4.5">
-        {/* ── 1. Top Bar: Back to Dashboard ONLY (No duplicate tag row) ─────── */}
-        <div className="border-b border-slate-100 pb-2.5 sm:pb-3">
-          <Link
-            href="/dashboard"
-            className="text-slate-500 hover:text-slate-800 font-medium text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors touch-target min-h-0"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Back to Dashboard</span>
-          </Link>
-        </div>
+    <div className="w-full max-w-xl mx-auto space-y-4 sm:space-y-6">
+      {/* ── Top Bar: Back & Exam Catalog Navigation ───────────────────────── */}
+      <div className="flex items-center justify-between">
+        <Link
+          href="/exams"
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 hover:text-brand-primary transition-colors py-1 px-2 rounded-lg hover:bg-slate-100"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Mock Tests</span>
+        </Link>
+        <span className="text-[11px] font-semibold text-brand-primary bg-indigo-50 border border-indigo-200/60 px-2.5 py-1 rounded-full uppercase tracking-wider">
+          {examMeta?.exam_type?.replace(/_/g, " ") || "MOCK EXAM"}
+        </span>
+      </div>
 
-        {/* ── 2. Mock Test Title & Bengali Subtitle (Visually Prominent) ────── */}
-        <div className="space-y-0.5 sm:space-y-1">
-          <h1 className="text-lg sm:text-xl md:text-2xl font-bold text-slate-900 leading-snug tracking-tight">
-            {examMeta?.title_en || "Mock Examination"}
+      <Card className="p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6 border border-slate-200/90 shadow-soft bg-white text-slate-800 rounded-2xl">
+        {/* ── 1. Exam Title & Bilingual Header ─────────────────────────────── */}
+        <div className="space-y-1.5 text-left border-b border-slate-100 pb-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {examMeta?.subject && (
+              <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-100 uppercase tracking-wide">
+                {examMeta.subject}
+              </span>
+            )}
+            {examMeta?.chapter && (
+              <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                {examMeta.chapter}
+              </span>
+            )}
+          </div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 leading-snug tracking-tight">
+            {language === "bn"
+              ? examMeta?.title_bn || examMeta?.title_en || "মক টেস্ট"
+              : examMeta?.title_en || "Mock Test"}
           </h1>
-          {examMeta?.title_bn && (
-            <p
-              className="text-xs sm:text-sm text-slate-600 font-medium font-bengali leading-relaxed"
-              dir="ltr"
-            >
-              {examMeta.title_bn}
+          {examMeta?.title_bn && examMeta.title_en && (
+            <p className="text-xs sm:text-sm text-slate-500 font-bengali leading-relaxed">
+              {language === "bn" ? examMeta.title_en : examMeta.title_bn}
             </p>
           )}
         </div>
 
-        {/* ── 3. Test Metadata Strip (Compact & Clean) ─────────────────────── */}
-        <div className="flex flex-row flex-wrap items-center gap-1.5 sm:gap-2">
-          {/* Duration */}
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap">
-            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span>{examMeta?.duration_minutes || 30} Mins</span>
+        {/* ── 2. Exam Metadata Strip (Questions, Duration, Marks) ───────────── */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center">
+          <div className="p-2.5 sm:p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+            <span className="text-[11px] text-slate-500 block mb-0.5">Questions</span>
+            <span className="text-base sm:text-lg font-black text-slate-900">
+              {examMeta?.question_count ?? (examMeta as any)?.total_questions ?? "--"}
+            </span>
           </div>
-
-          {/* Questions */}
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap">
-            <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span>{examMeta?.question_count || 10} Questions</span>
+          <div className="p-2.5 sm:p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+            <span className="text-[11px] text-slate-500 block mb-0.5">Duration</span>
+            <span className="text-base sm:text-lg font-black text-slate-900">
+              {examMeta?.duration_minutes ?? "--"}m
+            </span>
           </div>
-
-          {/* Total Marks */}
-          {examMeta?.total_marks ? (
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap">
-              <Award className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span>{examMeta.total_marks} Marks</span>
-            </div>
-          ) : null}
-
-          {/* Language */}
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap">
-            <Languages className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span>Bilingual (EN / বাংলা)</span>
-          </div>
-
-          {/* Negative Marking */}
-          <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 text-rose-700 px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap">
-            <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-            <span>-{examMeta?.negative_marks_per_question ?? 0.33} Neg. Marking</span>
-          </div>
-
-          {/* Credit Cost */}
-          <div className="flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap">
-            <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-            <span>{examMeta?.is_free ? "Cost: FREE" : "Cost: 1 Credit"}</span>
+          <div className="p-2.5 sm:p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+            <span className="text-[11px] text-slate-500 block mb-0.5">Total Marks</span>
+            <span className="text-base sm:text-lg font-black text-slate-900">
+              {examMeta?.total_marks ?? "--"}
+            </span>
           </div>
         </div>
 
-        {/* ── 4. Target Govt Exams (Interactive Horizontal Scrolling Strip) ── */}
+        {/* ── 3. Target Examinations Section ─────────────────────────────────── */}
         {eligibleExams.length > 0 && (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-700 tracking-wide uppercase">
-                {language === "bn"
-                  ? "উদ্দিষ্ট পরীক্ষা ও সিলেবাস (Target Govt Exams)"
-                  : "Target Govt Exams / Eligible For"}
-              </span>
-
-              {/* Interactive Left & Right Scroll Controls */}
-              <div className="flex items-center gap-1">
-                <span className="text-[10px] font-semibold text-slate-400 mr-1 hidden sm:inline">
-                  {eligibleExams.length} Exams
-                </span>
+          <div className="space-y-2 text-left bg-indigo-50/50 p-3.5 rounded-xl border border-indigo-100">
+            <span className="text-xs font-bold text-indigo-900 flex items-center gap-1.5 uppercase tracking-wide">
+              <Award className="w-3.5 h-3.5 text-brand-primary" />
+              <span>Target Examinations</span>
+            </span>
+            <div className="relative">
+              {canScrollLeft && (
                 <button
                   type="button"
                   onClick={() => scrollByAmount(-180)}
-                  disabled={!canScrollLeft}
-                  className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
-                    canScrollLeft
-                      ? "bg-slate-200 hover:bg-brand-primary text-slate-700 hover:text-white cursor-pointer"
-                      : "bg-slate-100 text-slate-300 cursor-not-allowed opacity-50"
-                  }`}
-                  title="Scroll left"
+                  className="absolute left-0 top-1/2 -translate-y-1/2 -ml-2 z-10 w-6 h-6 rounded-full bg-white shadow-md border border-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900"
+                  aria-label="Scroll left"
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => scrollByAmount(180)}
-                  disabled={!canScrollRight}
-                  className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
-                    canScrollRight
-                      ? "bg-slate-200 hover:bg-brand-primary text-slate-700 hover:text-white cursor-pointer"
-                      : "bg-slate-100 text-slate-300 cursor-not-allowed opacity-50"
-                  }`}
-                  title="Scroll right"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Horizontal Scroll Area with Mouse Drag, Wheel, & Touch Swipe */}
-            <div className="relative">
+              )}
               <div
                 ref={scrollRef}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseLeave}
-                onWheel={handleWheel}
+                onMouseUp={handleMouseUpOrLeave}
+                onMouseLeave={handleMouseUpOrLeave}
                 onScroll={checkScrollability}
-                className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth py-1 px-0.5 touch-pan-x cursor-grab active:cursor-grabbing select-none"
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 cursor-grab active:cursor-grabbing select-none"
               >
-                {eligibleExams.map((item) => (
+                {eligibleExams.map((exam) => (
                   <span
-                    key={item.id}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-indigo-50/80 text-brand-primary border border-indigo-200/80 shadow-2xs whitespace-nowrap shrink-0 transition-transform active:scale-95 select-none"
+                    key={exam.id}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-indigo-200 text-indigo-950 shadow-2xs whitespace-nowrap shrink-0"
                   >
-                    <Target className="w-3.5 h-3.5 text-brand-primary shrink-0 pointer-events-none" />
-                    <span className="font-bengali font-bold pointer-events-none">{item.primary}</span>
-                    {item.secondary && (
-                      <span className="text-[10px] text-indigo-400 font-normal pointer-events-none">
-                        ({item.secondary})
+                    <span>{exam.primary}</span>
+                    {exam.secondary && (
+                      <span className="text-[10px] text-slate-400 font-normal">
+                        ({exam.secondary})
                       </span>
                     )}
                   </span>
                 ))}
               </div>
+              {canScrollRight && (
+                <button
+                  type="button"
+                  onClick={() => scrollByAmount(180)}
+                  className="absolute right-0 top-1/2 -translate-y-1/2 -mr-2 z-10 w-6 h-6 rounded-full bg-white shadow-md border border-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900"
+                  aria-label="Scroll right"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         )}
 
-        {/* ── 5. Session Mode Selection (Practice Mode vs Exam Mode - Stacked) ─ */}
-        <div className="space-y-2.5">
-          <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-            Select Session Mode / মোড নির্বাচন করুন
-          </h3>
-
-          <div className="grid grid-cols-1 gap-2.5 sm:gap-3">
-            {/* Option 1: Practice Mode */}
-            <button
-              type="button"
-              onClick={() => onSelectMode("PRACTICE")}
-              className={`w-full text-left p-3.5 sm:p-4 rounded-xl cursor-pointer transition-all flex items-center gap-3 sm:gap-4 ${
-                selectedMode === "PRACTICE"
-                  ? "border-2 border-brand-primary bg-indigo-50/70 shadow-soft"
-                  : "border-2 border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60"
-              }`}
-            >
-              <div
-                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  selectedMode === "PRACTICE"
-                    ? "bg-brand-primary text-white"
-                    : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
-
-              <div className="flex-1 min-w-0">
-                <span className="text-sm sm:text-base font-bold text-slate-900 block leading-tight">
-                  Practice Mode (অনুশীলন)
-                </span>
-                <p className="text-xs text-slate-500 mt-1 leading-snug">
-                  Self-paced practice with instant step-by-step solutions &amp; hints after each question
-                </p>
-              </div>
-
-              <div className="shrink-0">
-                {selectedMode === "PRACTICE" ? (
-                  <div className="w-5 h-5 rounded-full bg-brand-primary text-white flex items-center justify-center">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                  </div>
-                ) : (
-                  <div className="w-5 h-5 rounded-full border-2 border-slate-300" />
-                )}
-              </div>
-            </button>
-
-            {/* Option 2: Exam Mode */}
-            <button
-              type="button"
-              onClick={() => onSelectMode("EXAM")}
-              className={`w-full text-left p-3.5 sm:p-4 rounded-xl cursor-pointer transition-all flex items-center gap-3 sm:gap-4 ${
-                selectedMode === "EXAM"
-                  ? "border-2 border-brand-primary bg-indigo-50/70 shadow-soft"
-                  : "border-2 border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60"
-              }`}
-            >
-              <div
-                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  selectedMode === "EXAM"
-                    ? "bg-brand-primary text-white"
-                    : "bg-slate-100 text-slate-600"
-                }`}
-              >
-                <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
-
-              <div className="flex-1 min-w-0">
-                <span className="text-sm sm:text-base font-bold text-slate-900 block leading-tight">
-                  Exam Mode (পরীক্ষা)
-                </span>
-                <p className="text-xs text-slate-500 mt-1 leading-snug">
-                  Strict timed simulation with negative marking, official scorecards &amp; state ranks
-                </p>
-              </div>
-
-              <div className="shrink-0">
-                {selectedMode === "EXAM" ? (
-                  <div className="w-5 h-5 rounded-full bg-brand-primary text-white flex items-center justify-center">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                  </div>
-                ) : (
-                  <div className="w-5 h-5 rounded-full border-2 border-slate-300" />
-                )}
-              </div>
-            </button>
+        {/* ── 4. Exam Rules & Marking Scheme ───────────────────────────────── */}
+        <div className="space-y-2 text-left bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs text-slate-600 leading-relaxed">
+          <span className="font-bold text-slate-800 block text-xs uppercase tracking-wide">
+            Marking Rules &amp; Guidelines:
+          </span>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <span className="text-slate-500">Correct Answer: </span>
+              <span className="font-semibold text-emerald-700">
+                +{examMeta?.positive_marks_per_question ?? "1.00"} marks
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500">Negative Marking: </span>
+              <span className="font-semibold text-rose-600">
+                {isPractice ? "0.00 (Practice Mode)" : `-${examMeta?.negative_marks_per_question ?? "0.33"} marks`}
+              </span>
+            </div>
           </div>
+          <p className="text-[11px] text-slate-500 pt-1 border-t border-slate-200">
+            TCS-iON layout: bilingual toggles, question review palettes, and autosave.
+          </p>
         </div>
 
-        {/* ── Guest Limit Wall Banner ───────────────────────────────────────── */}
-        {isGuestBlocked && (
-          <div className="p-3.5 bg-gradient-to-r from-amber-500 via-amber-500 to-orange-400 text-white rounded-xl shadow-soft space-y-1 border border-amber-300 text-left">
-            <div className="flex items-center gap-2 font-black text-xs sm:text-sm">
-              <Sparkles className="w-4 h-4 text-amber-200 shrink-0" />
-              <span>1 Free Guest Mock Completed</span>
-            </div>
-            <p className="text-[11px] text-amber-100 leading-relaxed">
-              You&apos;ve used your free guest attempt! Sign up now to claim your <strong>20 Free Mock Credits</strong>, save all answers, and record your official Bengal Rank.
-            </p>
-          </div>
-        )}
-
-        {/* ── 6. Dynamic Start Button (Start Mock Exam vs Start Practice) ──── */}
-        <button
-          data-testid="start-guest-drill-btn"
-          type="button"
-          onClick={
-            isGuestBlocked
-              ? () => router.push(`/signup?reason=guest_limit&redirect=/exam/${examId}`)
-              : onStartSession
-          }
-          disabled={isLaunching}
-          className={`w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm sm:text-base transition-all text-center leading-snug shadow-md active:scale-[0.98] cursor-pointer text-white min-h-[44px] ${
-            isGuestBlocked
-              ? "bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 shadow-md"
-              : "bg-brand-primary hover:bg-brand-primary-dark shadow-brand-primary/20"
-          } disabled:opacity-50 disabled:cursor-not-allowed`}
-        >
-          {isLaunching ? (
-            <span>Starting session...</span>
-          ) : isGuestBlocked ? (
-            <>
-              <Coins className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200 shrink-0" />
-              <span>Sign Up to Continue (20 Free Credits)</span>
-            </>
-          ) : selectedMode === "EXAM" ? (
-            <>
-              <Clock className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-              <span className="flex items-center justify-center gap-1.5">
-                <span>Start Mock Exam</span>
-                <span className="font-normal opacity-90 text-xs sm:text-sm font-bengali">
-                  (পরীক্ষা শুরু করুন)
-                </span>
-              </span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-              <span className="flex items-center justify-center gap-1.5">
-                <span>Start Practice</span>
-                <span className="font-normal opacity-90 text-xs sm:text-sm font-bengali">
-                  (অনুশীলন শুরু করুন)
-                </span>
-              </span>
-            </>
-          )}
-        </button>
-
-        {/* ── 7. Account Status Helper ──────────────────────────────────────── */}
+        {/* ── 5. Authenticated vs. Unauthenticated CTA Actions ─────────────── */}
         {isAuth ? (
-          <div className="flex items-center justify-center space-x-1.5 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg py-1.5 px-3">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-            <span>Signed in — score &amp; rank will be recorded to your profile.</span>
-          </div>
-        ) : (
-          <div className="space-y-1.5 text-center">
+          <div className="space-y-3 pt-1">
             <button
               type="button"
-              className="w-full text-xs font-semibold py-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors cursor-pointer"
-              onClick={() => router.push(`/login?redirect=/exam/${examId}`)}
+              onClick={onStartSession}
+              disabled={isLaunching}
+              className={`w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl font-bold text-sm sm:text-base transition-all text-center leading-snug shadow-md active:scale-[0.98] cursor-pointer text-white min-h-[46px] ${
+                isPractice
+                  ? "bg-teal-700 hover:bg-teal-800 shadow-teal-700/20"
+                  : "bg-brand-primary hover:bg-brand-primary-dark shadow-brand-primary/20"
+              } disabled:opacity-50 disabled:cursor-not-allowed`}
             >
-              Sign In to Record Official Rank on Profile
+              {isLaunching ? (
+                <span>Starting session...</span>
+              ) : isPractice ? (
+                <>
+                  <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                  <span className="flex items-center justify-center gap-1.5">
+                    <span>Start Practice Drill</span>
+                    <span className="font-normal opacity-90 text-xs sm:text-sm font-bengali">
+                      (অনুশীলন শুরু করুন)
+                    </span>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Clock className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                  <span className="flex items-center justify-center gap-1.5">
+                    <span>Start Official Mock Test</span>
+                    <span className="font-normal opacity-90 text-xs sm:text-sm font-bengali">
+                      (পরীক্ষা শুরু করুন)
+                    </span>
+                  </span>
+                </>
+              )}
             </button>
-            <p className="text-[10px] text-slate-400">
-              New aspirants receive 20 free full mock credits on registration.
-            </p>
+
+            {/* Subtle Secondary Mode Switch — Prevents Decision Fatigue */}
+            {!isTopicDrill && (
+              <div className="text-center pt-0.5">
+                {isPractice ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectMode("EXAM")}
+                    className="text-xs text-slate-500 hover:text-brand-primary font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer py-1 px-2.5 rounded-lg hover:bg-slate-50"
+                  >
+                    <Clock className="w-3.5 h-3.5 text-brand-primary shrink-0" />
+                    <span>Ready for timed simulation? <strong className="text-brand-primary underline">Return to Official Mock Exam (পরীক্ষা)</strong></span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onSelectMode("PRACTICE")}
+                    className="text-xs text-slate-500 hover:text-teal-700 font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer py-1 px-2.5 rounded-lg hover:bg-slate-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                    <span>Prefer untimed study with instant solutions? <strong className="text-teal-700 underline">Switch to Practice Mode (অনুশীলন)</strong></span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-center space-x-1.5 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg py-1.5 px-3">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+              <span>
+                {isPractice
+                  ? "Signed in — practice answers and explanations will be saved to your study history."
+                  : "Signed in — score & official All-Bengal Rank will be recorded to your profile."}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            {/* Registration Required Notice Box */}
+            <div className="p-3.5 bg-gradient-to-r from-brand-primary to-indigo-700 text-white rounded-xl shadow-soft space-y-1.5 text-left border border-indigo-400/30">
+              <div className="flex items-center gap-2 font-black text-xs sm:text-sm">
+                <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>Free Student Account Required</span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-indigo-100 leading-relaxed font-normal">
+                All mock tests require a registered student account. Sign up free in 30 seconds to immediately receive{" "}
+                <strong className="text-white font-bold">25 Free Mock Tests</strong>, save your answers, and compete on the All-Bengal leaderboard!
+              </p>
+            </div>
+
+            {/* Primary Signup CTA */}
+            <button
+              type="button"
+              onClick={() => router.push(`/signup?redirect=/exam/${examId}`)}
+              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm sm:text-base transition-all text-center leading-snug shadow-md active:scale-[0.98] cursor-pointer text-white min-h-[44px] bg-brand-primary hover:bg-brand-primary-dark shadow-brand-primary/20"
+            >
+              <Coins className="w-5 h-5 text-amber-300 shrink-0" />
+              <span>Sign Up Free — Get 25 Free Mock Tests</span>
+            </button>
+
+            {/* Secondary Sign In Link */}
+            <div className="space-y-1.5 text-center pt-1">
+              <button
+                type="button"
+                className="w-full text-xs font-semibold py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                onClick={() => router.push(`/login?redirect=/exam/${examId}`)}
+              >
+                <LogIn className="w-3.5 h-3.5 text-slate-600" />
+                <span>Already have an account? Sign In</span>
+              </button>
+              <p className="text-[11px] text-slate-500">
+                New aspirants receive 25 free full mock credits immediately on registration.
+              </p>
+            </div>
           </div>
         )}
       </Card>
