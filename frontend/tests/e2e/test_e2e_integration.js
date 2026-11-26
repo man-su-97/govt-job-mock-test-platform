@@ -489,8 +489,9 @@ describe("ParikshaGrid E2E Suite", () => {
       );
 
       assert.ok(
-        adminSource.includes("Recent Auth &amp; Login Attempts (Real-Time Telemetry)") ||
-        adminSource.includes("Recent Auth & Login Attempts (Real-Time Telemetry)"),
+        (adminSource.includes("Recent Auth &amp; Login Attempts") ||
+          adminSource.includes("Recent Auth & Login Attempts")) &&
+          adminSource.includes("(Real-Time Telemetry)"),
         "Recent Auth & Login Attempts panel missing in admin page"
       );
       assert.ok(

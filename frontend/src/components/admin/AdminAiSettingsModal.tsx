@@ -339,7 +339,7 @@ export function AdminAiSettingsModal({ isOpen, onClose, onSaved }: AdminAiSettin
                 <label className="text-[11px] font-black uppercase tracking-wider text-slate-500 block">
                   Select AI Provider
                 </label>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {/* OpenAI */}
                   <button
                     type="button"
