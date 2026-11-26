@@ -89,6 +89,7 @@ const { TargetExaminationsSection } = require(path.resolve(__dirname, "../../src
 const { MockTestCard } = require(path.resolve(__dirname, "../../src/components/exam/ExamCard.tsx"));
 const { Navbar } = require(path.resolve(__dirname, "../../src/components/Navbar.tsx"));
 const { LanguageProvider } = require(path.resolve(__dirname, "../../src/context/LanguageContext.tsx"));
+const { PricingPlansGrid } = require(path.resolve(__dirname, "../../src/features/pricing/PricingPlansGrid.tsx"));
 
 describe("ParikshaGrid E2E Suite", () => {
   // ── Track 1: Public & Razorpay Compliance ────────────────────────────────────
@@ -777,6 +778,104 @@ describe("ParikshaGrid E2E Suite", () => {
       assert.ok(bnHtml.includes("গণিত"), "BN mode should show Bengali subject label");
       assert.ok(bnHtml.includes("মক টেস্ট শুরু করুন"), "BN mode should show Bengali CTA");
       assert.strictEqual(bnHtml.includes("Attempt Mock Test"), false, "BN mode must not show English CTA");
+    });
+
+    it("6.9 PricingPlansGrid applies active subscription sale discount with strikethrough and EN/BN badges", () => {
+      const samplePlans = [
+        {
+          id: "free",
+          name: "Free Starter",
+          subtitle: "25 Free Mocks on Signup",
+          subtitleBn: "সাইন আপ করলে ২৫টি ফ্রি মক টেস্ট",
+          basePrice: 0,
+          price: "₹0",
+          currency: "INR (₹)",
+          period: "forever free",
+          description: "Free starter plan",
+          badge: "FREE ON SIGNUP",
+          highlight: false,
+          savingsCallout: null,
+          ctaText: "Get 25 Free Tests",
+          ctaHref: "/signup?redirect=/pricing",
+          features: ["25 Free Mock Tests"],
+          notIncluded: [],
+        },
+        {
+          id: "monthly",
+          name: "Monthly Pro",
+          subtitle: "Most Flexible Monthly Pack",
+          subtitleBn: "মাসিক আনলিমিটেড প্যাক",
+          basePrice: 50,
+          price: "₹50",
+          currency: "INR (₹)",
+          period: "per month",
+          description: "Unlimited mocks",
+          badge: "MOST POPULAR",
+          highlight: true,
+          savingsCallout: null,
+          ctaText: "Get Monthly Pro",
+          ctaHref: "/login?redirect=/pricing",
+          features: ["Unlimited Mocks"],
+          notIncluded: [],
+        },
+        {
+          id: "annual",
+          name: "Annual Pass",
+          subtitle: "1-Year Complete Prep (Best Value)",
+          subtitleBn: "১ বছরের পুরো প্রস্তুতি",
+          basePrice: 400,
+          price: "₹400",
+          currency: "INR (₹)",
+          period: "per year",
+          description: "Annual unlimited pass",
+          badge: "BEST VALUE",
+          highlight: false,
+          savingsCallout: "Save ₹200/year",
+          ctaText: "Join Annual Pass",
+          ctaHref: "/login?redirect=/pricing",
+          features: ["365 days unlimited"],
+          notIncluded: [],
+        },
+      ];
+
+      const enSaleHtml = renderToStaticMarkup(
+        React.createElement(PricingPlansGrid, {
+          plans: samplePlans,
+          initialSaleDiscountPercent: 50,
+        })
+      );
+      assert.ok(enSaleHtml.includes("50% OFF"), "EN sale badge missing");
+      assert.ok(enSaleHtml.includes("line-through"), "Base price strikethrough missing");
+      assert.ok(enSaleHtml.includes("₹25"), "Slashed monthly price ₹25 missing");
+      assert.ok(enSaleHtml.includes("₹200"), "Slashed annual price ₹200 missing");
+      assert.strictEqual(enSaleHtml.includes('data-testid="sale-badge-free"'), false, "Free tier must not show sale badge");
+
+      const bnSaleHtml = renderToStaticMarkup(
+        React.createElement(
+          LanguageProvider,
+          { initialLang: "bn" },
+          React.createElement(PricingPlansGrid, {
+            plans: samplePlans,
+            initialSaleDiscountPercent: 50,
+          })
+        )
+      );
+      assert.ok(bnSaleHtml.includes("৫০% ছাড়"), "BN sale badge missing");
+
+      const pricingSource = require("fs").readFileSync(
+        path.resolve(__dirname, "../../src/app/pricing/page.tsx"),
+        "utf8"
+      );
+      assert.strictEqual(pricingSource.includes("₹50/মাসে"), false, "Hardcoded ₹50/মাসে should be removed from pricing/page.tsx");
+
+      const adminSource = require("fs").readFileSync(
+        path.resolve(__dirname, "../../src/app/(admin)/admin/page.tsx"),
+        "utf8"
+      );
+      assert.ok(
+        adminSource.includes("Subscription Plans &amp; Pricing Control"),
+        "Admin Console should include Subscription Plans & Pricing management section"
+      );
     });
   });
 });

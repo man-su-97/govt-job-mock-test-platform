@@ -175,6 +175,7 @@ async def run_phase3_integration_suite():
                     cta_link VARCHAR(255) NOT NULL DEFAULT '/profile',
                     page_target VARCHAR(32) NOT NULL DEFAULT 'ALL',
                     theme_style VARCHAR(32) NOT NULL DEFAULT 'AMBER_FIRE',
+                    discount_percent INTEGER NOT NULL DEFAULT 0,
                     starts_at TIMESTAMPTZ NOT NULL,
                     ends_at TIMESTAMPTZ NOT NULL,
                     priority INTEGER NOT NULL DEFAULT 0,

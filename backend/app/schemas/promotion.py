@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 VALID_CODE_REGEX = re.compile(r"^[A-Z0-9_\-]{3,32}$")
 VALID_INTERNAL_ROUTE_REGEX = re.compile(
-    r"^(/(dashboard|profile)([?#][^:\\]*)?|/exams(/[\w\-]+)*([?#][^:\\]*)?|/#redeem(-[a-z0-9]+)?)$"
+    r"^(/(dashboard|profile|pricing)([?#][^:\\]*)?|/exams(/[\w\-]+)*([?#][^:\\]*)?|/#redeem(-[a-z0-9]+)?)$"
 )
 
 
@@ -64,7 +64,7 @@ def validate_internal_cta_link(v: Optional[str]) -> Optional[str]:
     # 5. Must match approved internal route pattern
     if not VALID_INTERNAL_ROUTE_REGEX.match(clean):
         raise ValueError(
-            "cta_link must target an approved internal path (/dashboard, /exams, /profile, /#redeem)."
+            "cta_link must target an approved internal path (/dashboard, /exams, /pricing, /profile, /#redeem)."
         )
     return clean
 
@@ -206,6 +206,7 @@ class PromotionalBannerBase(BaseModel):
     cta_link: str = Field("/profile", min_length=1, max_length=255)
     page_target: str = Field("ALL", description="ALL, DASHBOARD, or EXAM_CATALOG")
     theme_style: str = Field("AMBER_FIRE", description="AMBER_FIRE, ROYAL_BLUE, EMERALD_GREEN, SUNSET_ORANGE, PURPLE_HAZE")
+    discount_percent: int = Field(0, ge=0, le=90, description="Subscription sale discount percentage (0-90)")
     starts_at: datetime
     ends_at: datetime
     priority: int = Field(0, ge=0)
@@ -260,6 +261,7 @@ class PromotionalBannerUpdateRequest(BaseModel):
     cta_link: Optional[str] = None
     page_target: Optional[str] = None
     theme_style: Optional[str] = None
+    discount_percent: Optional[int] = Field(None, ge=0, le=90)
     starts_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
     priority: Optional[int] = Field(None, ge=0)
@@ -286,6 +288,7 @@ class PromotionalBannerResponse(BaseModel):
     cta_link: str
     page_target: str
     theme_style: str
+    discount_percent: int = 0
     starts_at: datetime
     ends_at: datetime
     priority: int
@@ -296,6 +299,7 @@ class PromotionalBannerResponse(BaseModel):
 
 class ActivePromotionsResponse(BaseModel):
     banners: List[PromotionalBannerResponse]
+    active_sale_discount_percent: int = 0
     server_time_utc: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

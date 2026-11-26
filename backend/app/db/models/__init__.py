@@ -14,6 +14,7 @@ from app.db.models.promotion import (
 from app.db.models.guest import GuestTrial
 from app.db.models.setting import AISetting
 from app.db.models.auth_event import AuthEvent
+from app.db.models.subscription import SubscriptionPlan
 
 __all__ = [
     "Base",
@@ -37,4 +38,5 @@ __all__ = [
     "GuestTrial",
     "AISetting",
     "AuthEvent",
+    "SubscriptionPlan",
 ]

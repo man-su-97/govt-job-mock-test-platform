@@ -18,6 +18,7 @@ export interface AdminBanner {
   cta_link: string;
   page_target: string;
   theme_style: string;
+  discount_percent?: number;
   starts_at: string;
   ends_at: string;
   priority: number;
@@ -39,10 +40,12 @@ export const AdminBannerModal: React.FC<AdminBannerModalProps> = ({
   const [messageEn, setMessageEn] = useState("");
   const [messageBn, setMessageBn] = useState("");
   const [bannerType, setBannerType] = useState("ANNOUNCEMENT");
-  const [ctaTextEn, setCtaTextEn] = useState("Explore Mocks");
-  const [ctaLink, setCtaLink] = useState("/exams");
+  const [ctaTextEn, setCtaTextEn] = useState("View Plans");
+  const [ctaTextBn, setCtaTextBn] = useState("প্ল্যান দেখুন");
+  const [ctaLink, setCtaLink] = useState("/pricing");
   const [pageTarget, setPageTarget] = useState("ALL");
   const [themeStyle, setThemeStyle] = useState("AMBER_FIRE");
+  const [discountPercent, setDiscountPercent] = useState("0");
   const [validDays, setValidDays] = useState("30");
   const [priority, setPriority] = useState("0");
   const [couponCode, setCouponCode] = useState("");
@@ -50,6 +53,22 @@ export const AdminBannerModal: React.FC<AdminBannerModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const isSaleBanner = bannerType === "FLASH_SALE" || bannerType === "DISCOUNT_OFFER";
+
+  const handleBannerTypeChange = (nextType: string) => {
+    setBannerType(nextType);
+    if (nextType === "FLASH_SALE" || nextType === "DISCOUNT_OFFER") {
+      setCtaLink("/pricing");
+      setCtaTextEn("View Plans");
+      setCtaTextBn("প্ল্যান দেখুন");
+      if (discountPercent === "0" || !discountPercent.trim()) {
+        setDiscountPercent("50");
+      }
+    } else {
+      setDiscountPercent("0");
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,6 +83,10 @@ export const AdminBannerModal: React.FC<AdminBannerModalProps> = ({
       return;
     }
 
+    const parsedDiscount = isSaleBanner
+      ? Math.max(0, Math.min(90, parseInt(discountPercent, 10) || 0))
+      : 0;
+
     const now = new Date();
     const days = parseInt(validDays, 10) || 30;
     const endsAt = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
@@ -73,10 +96,12 @@ export const AdminBannerModal: React.FC<AdminBannerModalProps> = ({
       message_en: cleanMsg,
       message_bn: messageBn.trim() || null,
       banner_type: bannerType,
-      cta_text_en: ctaTextEn.trim() || "Explore Now",
+      cta_text_en: ctaTextEn.trim() || "View Plans",
+      cta_text_bn: ctaTextBn.trim() || null,
       cta_link: ctaLink.trim().startsWith("/") ? ctaLink.trim() : `/${ctaLink.trim()}`,
       page_target: pageTarget,
       theme_style: themeStyle,
+      discount_percent: parsedDiscount,
       starts_at: now.toISOString(),
       ends_at: endsAt.toISOString(),
       priority: parseInt(priority, 10) || 0,
@@ -160,12 +185,12 @@ export const AdminBannerModal: React.FC<AdminBannerModalProps> = ({
               </label>
               <select
                 value={bannerType}
-                onChange={(e) => setBannerType(e.target.value)}
+                onChange={(e) => handleBannerTypeChange(e.target.value)}
                 className="w-full text-xs font-semibold p-2.5 rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
               >
                 <option value="ANNOUNCEMENT">ANNOUNCEMENT (General Notice)</option>
-                <option value="FLASH_SALE">FLASH_SALE (Urgent Offer)</option>
-                <option value="DISCOUNT_OFFER">DISCOUNT_OFFER (Price Drop)</option>
+                <option value="FLASH_SALE">FLASH_SALE (Subscription Sale)</option>
+                <option value="DISCOUNT_OFFER">DISCOUNT_OFFER (Subscription Discount)</option>
                 <option value="EXAM_ALERT">EXAM_ALERT (Notification)</option>
               </select>
             </div>
@@ -198,18 +223,31 @@ export const AdminBannerModal: React.FC<AdminBannerModalProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Call-to-Action (CTA) Label
+                CTA Label (English)
               </label>
               <input
                 type="text"
                 required
                 value={ctaTextEn}
                 onChange={(e) => setCtaTextEn(e.target.value)}
-                placeholder="e.g. Take Test Now"
+                placeholder="e.g. View Plans"
                 className="w-full text-xs font-semibold p-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                CTA Label (বাংলা)
+              </label>
+              <input
+                type="text"
+                value={ctaTextBn}
+                onChange={(e) => setCtaTextBn(e.target.value)}
+                placeholder="e.g. প্ল্যান দেখুন"
+                className="w-full text-xs font-bengali p-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>
 
@@ -222,11 +260,36 @@ export const AdminBannerModal: React.FC<AdminBannerModalProps> = ({
                 required
                 value={ctaLink}
                 onChange={(e) => setCtaLink(e.target.value)}
-                placeholder="e.g. /exams or /pricing"
+                placeholder="e.g. /pricing or /exams"
                 className="w-full text-xs font-mono p-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>
           </div>
+
+          {isSaleBanner && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <label className="block text-xs font-bold text-amber-950">
+                  Subscription Discount % (0–90)
+                </label>
+                <p className="text-[11px] text-amber-800">
+                  Automatically slashes Monthly Pro &amp; Annual Pass prices on /pricing and checkout.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  type="number"
+                  min="0"
+                  max="90"
+                  value={discountPercent}
+                  onChange={(e) => setDiscountPercent(e.target.value)}
+                  placeholder="50"
+                  className="w-24 text-sm font-black text-center p-2 rounded-lg border border-amber-300 bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                />
+                <span className="text-xs font-extrabold text-amber-900">% OFF</span>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>

@@ -42,7 +42,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { apiClient, getApiBaseUrl } from "@/lib/api-client";
-import { ExamListItem } from "@/types";
+import { ExamListItem, SubscriptionPlanItem } from "@/types";
 import { AdminMockEditor } from "@/components/admin/AdminMockEditor";
 import { ManageCategoriesModal } from "@/components/admin/ManageCategoriesModal";
 import { ManageTopicsModal } from "@/components/admin/ManageTopicsModal";
@@ -162,7 +162,17 @@ export default function ProtectedAdminPage() {
   const [bannerList, setBannerList] = useState<AdminBanner[]>([]);
   const [isLoadingBanners, setIsLoadingBanners] = useState(false);
   const [isCreateBannerModalOpen, setIsCreateBannerModalOpen] = useState(false);
-  const [promoTab, setPromoTab] = useState<"COUPONS" | "BANNERS">("COUPONS");
+  const [promoTab, setPromoTab] = useState<"COUPONS" | "BANNERS" | "PLANS">("COUPONS");
+
+  // Subscription Plans & Pricing Management State
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlanItem[]>([]);
+  const [activeSaleDiscountPct, setActiveSaleDiscountPct] = useState<number>(0);
+  const [isLoadingPlans, setIsLoadingPlans] = useState(false);
+  const [planDraftPrices, setPlanDraftPrices] = useState<Record<string, string>>({});
+  const [planDraftTaglinesEn, setPlanDraftTaglinesEn] = useState<Record<string, string>>({});
+  const [planDraftTaglinesBn, setPlanDraftTaglinesBn] = useState<Record<string, string>>({});
+  const [planDraftActive, setPlanDraftActive] = useState<Record<string, boolean>>({});
+  const [savingPlanCode, setSavingPlanCode] = useState<string | null>(null);
 
   // AI Provider & Model Engine Settings Modal State
   const [isAiSettingsModalOpen, setIsAiSettingsModalOpen] = useState(false);
@@ -190,6 +200,74 @@ export default function ProtectedAdminPage() {
     };
   };
 
+  const loadSubscriptionPlans = async () => {
+    setIsLoadingPlans(true);
+    try {
+      const res = await apiClient.getAdminSubscriptionPlans();
+      setSubscriptionPlans(res.plans || []);
+      setActiveSaleDiscountPct(res.active_sale_discount_percent || 0);
+      const prices: Record<string, string> = {};
+      const tagEn: Record<string, string> = {};
+      const tagBn: Record<string, string> = {};
+      const activeMap: Record<string, boolean> = {};
+      for (const p of res.plans || []) {
+        prices[p.plan_code] = String(p.base_price_inr);
+        tagEn[p.plan_code] = p.tagline_en || "";
+        tagBn[p.plan_code] = p.tagline_bn || "";
+        activeMap[p.plan_code] = Boolean(p.is_active);
+      }
+      setPlanDraftPrices(prices);
+      setPlanDraftTaglinesEn(tagEn);
+      setPlanDraftTaglinesBn(tagBn);
+      setPlanDraftActive(activeMap);
+    } catch {
+      // Fail silently on background load
+    } finally {
+      setIsLoadingPlans(false);
+    }
+  };
+
+  const handleSaveSubscriptionPlan = async (plan: SubscriptionPlanItem) => {
+    const rawPrice = parseInt(planDraftPrices[plan.plan_code] ?? String(plan.base_price_inr), 10);
+    if (plan.plan_code === "FREE_STARTER") {
+      if (Number.isNaN(rawPrice) || rawPrice !== 0) {
+        notifyStatus({ type: "error", text: "Free Starter plan base price must remain ₹0." });
+        return;
+      }
+    } else if (Number.isNaN(rawPrice) || rawPrice < 1 || rawPrice > 100000) {
+      notifyStatus({
+        type: "error",
+        text: "Paid plan base price must be an integer between ₹1 and ₹100,000.",
+      });
+      return;
+    }
+
+    setSavingPlanCode(plan.plan_code);
+    try {
+      const updated = await apiClient.updateAdminSubscriptionPlan(plan.plan_code, {
+        base_price_inr: rawPrice,
+        is_active: planDraftActive[plan.plan_code] ?? plan.is_active,
+        tagline_en: (planDraftTaglinesEn[plan.plan_code] ?? plan.tagline_en).trim() || plan.tagline_en,
+        tagline_bn: (planDraftTaglinesBn[plan.plan_code] ?? "").trim() || null,
+      });
+      setSubscriptionPlans((prev) =>
+        prev.map((item) => (item.plan_code === updated.plan_code ? updated : item))
+      );
+      notifyStatus({
+        type: "success",
+        text: `${updated.name_en} saved: Base ₹${updated.base_price_inr}${
+          updated.discount_percent > 0
+            ? ` → Sale ₹${updated.final_price_inr} (${updated.discount_percent}% OFF)`
+            : ""
+        }`,
+      });
+    } catch (e: any) {
+      notifyStatus({ type: "error", text: e?.message || "Failed to update subscription plan." });
+    } finally {
+      setSavingPlanCode(null);
+    }
+  };
+
   // Check Admin Authorization
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -203,6 +281,7 @@ export default function ProtectedAdminPage() {
         loadAnalyticsSummary();
         loadCoupons();
         loadBanners();
+        loadSubscriptionPlans();
       }
     }
   }, [router]);
@@ -1979,6 +2058,21 @@ export default function ProtectedAdminPage() {
                   <Megaphone className="w-4 h-4" />
                   <span>Homepage Announcement Banners ({bannerList.length})</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPromoTab("PLANS");
+                    loadSubscriptionPlans();
+                  }}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all cursor-pointer ${
+                    promoTab === "PLANS"
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+                  }`}
+                >
+                  <Coins className="w-4 h-4" />
+                  <span>Subscription Plans &amp; Pricing ({subscriptionPlans.length || 3})</span>
+                </button>
               </div>
 
               {promoTab === "COUPONS" && (
@@ -2227,6 +2321,11 @@ export default function ProtectedAdminPage() {
                                 <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800 mr-1.5">
                                   {b.banner_type}
                                 </span>
+                                {b.discount_percent && b.discount_percent > 0 ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black bg-amber-100 text-amber-800 mr-1.5">
+                                    {b.discount_percent}% OFF
+                                  </span>
+                                ) : null}
                                 <span className="text-[10px] font-mono text-slate-500">
                                   {b.theme_style}
                                 </span>
@@ -2279,6 +2378,178 @@ export default function ProtectedAdminPage() {
                           ))}
                         </tbody>
                       </table>
+                    </div>
+                  )}
+                </Card>
+              )}
+
+              {promoTab === "PLANS" && (
+                <Card className="p-6 space-y-5 bg-white rounded-2xl border border-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                      <div className="flex items-center space-x-2">
+                        <Coins className="w-5 h-5 text-indigo-600" />
+                        <h2 className="text-sm font-bold text-slate-900">
+                          Subscription Plans &amp; Pricing Control
+                        </h2>
+                      </div>
+                      <p className="text-xs text-slate-500 pt-0.5">
+                        Configure base prices (₹) for Monthly Pro and Annual Pass. Active sale banners automatically slash these base prices on /pricing and checkout.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {activeSaleDiscountPct > 0 && (
+                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-800 border border-rose-200">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Active Sale: {activeSaleDiscountPct}% OFF</span>
+                        </span>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={loadSubscriptionPlans}
+                        className="text-xs font-bold"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                        Refresh
+                      </Button>
+                    </div>
+                  </div>
+
+                  {isLoadingPlans ? (
+                    <div className="py-12 text-center text-xs text-slate-500">
+                      Loading subscription plan catalog...
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {subscriptionPlans.map((plan) => {
+                        const isFreePlan = plan.plan_code === "FREE_STARTER";
+                        const draftPriceNum = parseInt(
+                          planDraftPrices[plan.plan_code] ?? String(plan.base_price_inr),
+                          10
+                        );
+                        const validDraftPrice = Number.isNaN(draftPriceNum) ? 0 : Math.max(0, draftPriceNum);
+                        const previewSalePrice =
+                          !isFreePlan && activeSaleDiscountPct > 0
+                            ? Math.round(validDraftPrice * (1 - activeSaleDiscountPct / 100))
+                            : validDraftPrice;
+
+                        return (
+                          <div
+                            key={plan.plan_code}
+                            className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between space-y-4"
+                          >
+                            <div className="space-y-3">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <span className="text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                                    {plan.plan_code}
+                                  </span>
+                                  <h3 className="text-sm font-extrabold text-slate-900 mt-1.5">
+                                    {plan.name_en}
+                                  </h3>
+                                </div>
+                                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={planDraftActive[plan.plan_code] ?? plan.is_active}
+                                    onChange={(e) =>
+                                      setPlanDraftActive((prev) => ({
+                                        ...prev,
+                                        [plan.plan_code]: e.target.checked,
+                                      }))
+                                    }
+                                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                  />
+                                  <span>Active</span>
+                                </label>
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                  Base Price (INR ₹)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={isFreePlan ? 0 : 1}
+                                  max={isFreePlan ? 0 : 100000}
+                                  disabled={isFreePlan}
+                                  value={planDraftPrices[plan.plan_code] ?? String(plan.base_price_inr)}
+                                  onChange={(e) =>
+                                    setPlanDraftPrices((prev) => ({
+                                      ...prev,
+                                      [plan.plan_code]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full text-sm font-black p-2.5 rounded-xl border border-slate-300 bg-white disabled:bg-slate-100 disabled:text-slate-500 focus:ring-2 focus:ring-indigo-500 outline-none"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                  Tagline (English)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={planDraftTaglinesEn[plan.plan_code] ?? plan.tagline_en}
+                                  onChange={(e) =>
+                                    setPlanDraftTaglinesEn((prev) => ({
+                                      ...prev,
+                                      [plan.plan_code]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full text-xs font-medium p-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                                  Tagline (বাংলা)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={planDraftTaglinesBn[plan.plan_code] ?? (plan.tagline_bn || "")}
+                                  onChange={(e) =>
+                                    setPlanDraftTaglinesBn((prev) => ({
+                                      ...prev,
+                                      [plan.plan_code]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full text-xs font-bengali p-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                                />
+                              </div>
+
+                              {/* Live Final Price Preview */}
+                              <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-xs">
+                                <span className="text-slate-500 font-medium">Live /pricing price:</span>
+                                <span className="font-black text-slate-900">
+                                  {!isFreePlan && activeSaleDiscountPct > 0 ? (
+                                    <span className="flex items-center gap-1.5">
+                                      <span className="line-through text-slate-400 font-semibold">
+                                        ₹{validDraftPrice}
+                                      </span>
+                                      <span className="text-rose-700">₹{previewSalePrice}</span>
+                                    </span>
+                                  ) : (
+                                    `₹${validDraftPrice}`
+                                  )}
+                                </span>
+                              </div>
+                            </div>
+
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              disabled={savingPlanCode === plan.plan_code}
+                              onClick={() => handleSaveSubscriptionPlan(plan)}
+                              className="w-full text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white"
+                            >
+                              {savingPlanCode === plan.plan_code ? "Saving..." : "Save Changes"}
+                            </Button>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </Card>

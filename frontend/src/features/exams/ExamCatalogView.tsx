@@ -27,6 +27,7 @@ import { ExamListItem } from "@/types";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ExamCard } from "@/components/exam/ExamCard";
+import { PromoAnnouncementBar } from "@/components/common/PromoAnnouncementBar";
 import { useLanguage } from "@/context/LanguageContext";
 import { translateSubject } from "@/i18n/translations";
 
@@ -603,6 +604,9 @@ export const ExamCatalogView: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50/80 space-y-4 sm:space-y-5 pb-24 lg:pb-10 pt-4 px-4 sm:px-6 lg:px-8 w-full max-w-3xl lg:max-w-6xl mx-auto">
+      {/* ── Active Sale / Promotional Announcement Ribbon ────────────────── */}
+      <PromoAnnouncementBar page="EXAM_CATALOG" />
+
       {/* ── Top Header ─────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center space-x-2 min-w-0">

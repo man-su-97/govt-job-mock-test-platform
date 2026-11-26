@@ -27,6 +27,7 @@ import { ExamCard } from "@/components/exam/ExamCard";
 import { SubjectFilter } from "@/components/dashboard/SubjectFilter";
 import { HeroBanner } from "@/components/dashboard/HeroBanner";
 import { TargetExaminationsSection } from "@/components/dashboard/TargetExaminationsSection";
+import { PromoAnnouncementBar } from "@/components/common/PromoAnnouncementBar";
 
 import { siteConfig } from "@/config/site";
 import { useLanguage } from "@/context/LanguageContext";
@@ -247,6 +248,9 @@ export const DashboardView: React.FC = () => {
 
   return (
     <div className="bg-slate-50/80 space-y-4 sm:space-y-6 pb-6 sm:pb-8 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto">
+      {/* ── 0. Active Sale / Promotional Announcement Ribbon ────────────────── */}
+      <PromoAnnouncementBar page="DASHBOARD" />
+
       {/* ── 1. Main Hero Section (Introduction & Primary Actions) ────────── */}
       <HeroBanner isLoggedIn={isLoggedIn} onLogout={handleLogout} />
 

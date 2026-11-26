@@ -260,6 +260,76 @@ async def lifespan(app: FastAPI):
                 await conn.execute(
                     text("ALTER TABLE question_options ALTER COLUMN text_en DROP NOT NULL;")
                 )
+            # Subscription sale discount_percent & /pricing CTA route support on promotional_banners
+            with suppress(Exception):
+                await conn.execute(
+                    text("ALTER TABLE promotional_banners ADD COLUMN IF NOT EXISTS discount_percent INTEGER NOT NULL DEFAULT 0;")
+                )
+            with suppress(Exception):
+                await conn.execute(
+                    text("ALTER TABLE promotional_banners DROP CONSTRAINT IF EXISTS ck_banners_discount_percent;")
+                )
+                await conn.execute(
+                    text("ALTER TABLE promotional_banners ADD CONSTRAINT ck_banners_discount_percent CHECK (discount_percent >= 0 AND discount_percent <= 90);")
+                )
+            with suppress(Exception):
+                await conn.execute(
+                    text("ALTER TABLE promotional_banners DROP CONSTRAINT IF EXISTS ck_banners_exact_internal_route;")
+                )
+                await conn.execute(
+                    text(
+                        """
+                        ALTER TABLE promotional_banners ADD CONSTRAINT ck_banners_exact_internal_route CHECK (
+                            cta_link NOT LIKE '%..%'
+                            AND cta_link NOT ILIKE '%!%2e%' ESCAPE '!'
+                            AND cta_link NOT ILIKE '%!%2f%' ESCAPE '!'
+                            AND cta_link NOT ILIKE '%!%5c%' ESCAPE '!'
+                            AND POSITION('\\' IN cta_link) = 0
+                            AND cta_link NOT LIKE '//%'
+                            AND POSITION(':' IN cta_link) = 0
+                            AND (
+                                cta_link ~ '^/(dashboard|profile|pricing)([?#].*)?$'
+                                OR cta_link ~ '^/exams(/[\\w\\-]+)*([?#].*)?$'
+                                OR cta_link ~ '^/#redeem(-[a-z0-9]+)?$'
+                            )
+                        );
+                        """
+                    )
+                )
+            with suppress(Exception):
+                await conn.execute(
+                    text(
+                        """
+                        CREATE TABLE IF NOT EXISTS subscription_plans (
+                            plan_code VARCHAR(32) PRIMARY KEY,
+                            name_en VARCHAR(64) NOT NULL,
+                            name_bn VARCHAR(64),
+                            tagline_en VARCHAR(255) NOT NULL,
+                            tagline_bn VARCHAR(255),
+                            base_price_inr INTEGER NOT NULL,
+                            duration_days INTEGER,
+                            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                            CONSTRAINT ck_subscription_plans_code CHECK (plan_code IN ('FREE_STARTER', 'MONTHLY_PRO', 'ANNUAL_PASS')),
+                            CONSTRAINT ck_subscription_plans_non_negative_price CHECK (base_price_inr >= 0),
+                            CONSTRAINT ck_subscription_plans_duration CHECK (duration_days IS NULL OR duration_days > 0)
+                        );
+                        """
+                    )
+                )
+                await conn.execute(
+                    text(
+                        """
+                        INSERT INTO subscription_plans (
+                            plan_code, name_en, name_bn, tagline_en, tagline_bn, base_price_inr, duration_days, is_active
+                        ) VALUES
+                            ('FREE_STARTER', 'Free Starter', 'ফ্রি স্টার্টার', '25 Free Mocks on Signup', 'সাইন আপ করলে ২৫টি ফ্রি মক টেস্ট', 0, NULL, TRUE),
+                            ('MONTHLY_PRO', 'Monthly Pro', 'মান্থলি প্রো', 'Most Flexible Monthly Pack', 'মাসিক আনলিমিটেড প্যাক', 50, 30, TRUE),
+                            ('ANNUAL_PASS', 'Annual Pass', 'অ্যানুয়াল পাস', '1-Year Complete Prep (Best Value)', '১ বছরের পুরো প্রস্তুতি', 400, 365, TRUE)
+                        ON CONFLICT (plan_code) DO NOTHING;
+                        """
+                    )
+                )
             print("Database schema verified and columns ensured.")
     except Exception as e:
         print(f"Schema migration error: {e}")

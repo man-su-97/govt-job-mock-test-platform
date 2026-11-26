@@ -399,3 +399,100 @@ export interface BusinessAnalyticsOverviewResponse {
   platform_health: PlatformHealthStats;
 }
 
+export type PromotionalBannerType =
+  | "FLASH_SALE"
+  | "DISCOUNT_OFFER"
+  | "ANNOUNCEMENT"
+  | "EXAM_ALERT";
+
+export type PromotionalBannerTheme =
+  | "AMBER_FIRE"
+  | "ROYAL_BLUE"
+  | "EMERALD_GREEN"
+  | "SUNSET_ORANGE"
+  | "PURPLE_HAZE";
+
+export interface PromotionalBannerItem {
+  id: string;
+  title: string;
+  message_en: string;
+  message_bn?: string | null;
+  coupon_id?: string | null;
+  coupon_code?: string | null;
+  banner_type: PromotionalBannerType | string;
+  cta_text_en: string;
+  cta_text_bn?: string | null;
+  cta_link: string;
+  page_target: "ALL" | "DASHBOARD" | "EXAM_CATALOG" | string;
+  theme_style: PromotionalBannerTheme | string;
+  discount_percent: number;
+  starts_at: string;
+  ends_at: string;
+  priority: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ActivePromotionsResponse {
+  banners: PromotionalBannerItem[];
+  active_sale_discount_percent: number;
+  server_time_utc: string;
+}
+
+export type SubscriptionPlanCode = "FREE_STARTER" | "MONTHLY_PRO" | "ANNUAL_PASS";
+
+export interface SubscriptionPlanItem {
+  plan_code: SubscriptionPlanCode;
+  id: "free" | "monthly" | "annual";
+  name: string;
+  name_en: string;
+  name_bn?: string | null;
+  tagline_en: string;
+  tagline_bn?: string | null;
+  billing_interval: "lifetime" | "monthly" | "annual";
+  duration_days?: number | null;
+  base_price_inr: number;
+  discount_percent: number;
+  sale_price_inr: number;
+  final_price_inr: number;
+  savings_inr: number;
+  is_active: boolean;
+  currency: string;
+  updated_at?: string | null;
+}
+
+export interface SubscriptionPlansResponse {
+  plans: SubscriptionPlanItem[];
+  active_sale_discount_percent: number;
+}
+
+export interface AdminSubscriptionPlansResponse {
+  plans: SubscriptionPlanItem[];
+  active_sale_discount_percent: number;
+}
+
+export interface AdminSubscriptionPlanUpdateRequest {
+  base_price_inr?: number;
+  is_active?: boolean;
+  tagline_en?: string;
+  tagline_bn?: string | null;
+}
+
+export interface SubscriptionCheckoutOrderResponse {
+  plan_id: "monthly" | "annual";
+  plan_code: "MONTHLY_PRO" | "ANNUAL_PASS";
+  plan_name: string;
+  currency: string;
+  base_price_inr: number;
+  discount_percent: number;
+  payable_amount_inr: number;
+  payable_amount_paise: number;
+  savings_inr: number;
+  gateway_configured: boolean;
+  status: "ORDER_CREATED" | "PAYMENT_GATEWAY_PENDING";
+  razorpay_order_id?: string | null;
+  razorpay_key_id?: string | null;
+  message: string;
+}
+

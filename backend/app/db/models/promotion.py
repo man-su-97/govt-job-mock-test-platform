@@ -129,6 +129,7 @@ class PromotionalBanner(Base, TimestampMixin):
     cta_link: Mapped[str] = mapped_column(String(255), default="/profile", nullable=False)
     page_target: Mapped[str] = mapped_column(String(32), default="ALL", nullable=False)
     theme_style: Mapped[str] = mapped_column(String(32), default="AMBER_FIRE", nullable=False)
+    discount_percent: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     priority: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -140,6 +141,7 @@ class PromotionalBanner(Base, TimestampMixin):
         CheckConstraint("banner_type IN ('FLASH_SALE', 'DISCOUNT_OFFER', 'ANNOUNCEMENT', 'EXAM_ALERT')", name="ck_banners_type"),
         CheckConstraint("ends_at > starts_at", name="ck_banners_valid_dates"),
         CheckConstraint("priority >= 0", name="ck_banners_priority"),
+        CheckConstraint("discount_percent >= 0 AND discount_percent <= 90", name="ck_banners_discount_percent"),
         CheckConstraint("page_target IN ('ALL', 'DASHBOARD', 'EXAM_CATALOG')", name="ck_banners_page_target"),
         CheckConstraint(
             """
@@ -151,7 +153,7 @@ class PromotionalBanner(Base, TimestampMixin):
             AND cta_link NOT LIKE '//%'
             AND POSITION(':' IN cta_link) = 0
             AND (
-                cta_link ~ '^/(dashboard|profile)([?#].*)?$'
+                cta_link ~ '^/(dashboard|profile|pricing)([?#].*)?$'
                 OR cta_link ~ '^/exams(/[\\w\\-]+)*([?#].*)?$'
                 OR cta_link ~ '^/#redeem(-[a-z0-9]+)?$'
             )

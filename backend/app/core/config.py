@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     LLM_PROVIDER: str = "auto"  # "openai", "gemini", or "auto" (prioritizes active key)
 
+    # Payment Gateway (Razorpay)
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env", "/app/.env"),
         env_file_encoding="utf-8",

@@ -402,6 +402,7 @@ class PromotionService:
             cta_link=payload.cta_link,
             page_target=payload.page_target,
             theme_style=payload.theme_style,
+            discount_percent=payload.discount_percent,
             starts_at=payload.starts_at,
             ends_at=payload.ends_at,
             priority=payload.priority,
@@ -465,9 +466,33 @@ class PromotionService:
 
         res = await db.execute(query)
         banners = list(res.scalars().all())
+        sale_discount = max(
+            (
+                int(b.discount_percent or 0)
+                for b in banners
+                if b.banner_type in {"FLASH_SALE", "DISCOUNT_OFFER"}
+                and int(b.discount_percent or 0) > 0
+            ),
+            default=0,
+        )
         return ActivePromotionsResponse(
             banners=[PromotionalBannerResponse.model_validate(b) for b in banners],
+            active_sale_discount_percent=sale_discount,
             server_time_utc=now,
+        )
+
+    @staticmethod
+    async def get_active_subscription_sale_discount(db: AsyncSession) -> int:
+        """Returns the highest active subscription sale percentage (0-90) across active banners."""
+        active_res = await PromotionService.get_active_banners(db=db, page_target="ALL")
+        return max(
+            (
+                int(b.discount_percent or 0)
+                for b in active_res.banners
+                if b.banner_type in {"FLASH_SALE", "DISCOUNT_OFFER"}
+                and int(b.discount_percent or 0) > 0
+            ),
+            default=0,
         )
 
     @staticmethod
@@ -504,6 +529,8 @@ class PromotionService:
             banner.page_target = payload.page_target
         if payload.theme_style is not None:
             banner.theme_style = payload.theme_style
+        if payload.discount_percent is not None:
+            banner.discount_percent = payload.discount_percent
         if payload.starts_at is not None:
             banner.starts_at = payload.starts_at
         if payload.ends_at is not None:

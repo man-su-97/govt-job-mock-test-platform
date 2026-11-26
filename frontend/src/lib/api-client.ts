@@ -1,4 +1,7 @@
 import {
+  ActivePromotionsResponse,
+  AdminSubscriptionPlanUpdateRequest,
+  AdminSubscriptionPlansResponse,
   AdvancedStudentAnalytics,
   AttemptResultDetail,
   AttemptSession,
@@ -10,6 +13,9 @@ import {
   QuestionAiHintResponse,
   StudentAnalytics,
   StudentMistakeItem,
+  SubscriptionCheckoutOrderResponse,
+  SubscriptionPlanItem,
+  SubscriptionPlansResponse,
   TestHistoryItem,
   TopicItem,
   User,
@@ -667,6 +673,85 @@ class ApiClient {
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || "Failed to load business analytics");
+    }
+    return res.json();
+  }
+
+  async getActivePromotions(
+    page: "ALL" | "DASHBOARD" | "EXAM_CATALOG" = "ALL"
+  ): Promise<ActivePromotionsResponse> {
+    const url = buildApiUrl(`/promotions/active?page=${encodeURIComponent(page)}`);
+    const res = await fetch(url.toString(), { cache: "no-store" });
+    if (!res.ok) {
+      throw new Error("Failed to fetch active promotions");
+    }
+    return res.json();
+  }
+
+  async getSubscriptionPlans(): Promise<SubscriptionPlansResponse> {
+    const url = buildApiUrl("/subscriptions/plans");
+    const res = await fetch(url.toString(), { cache: "no-store" });
+    if (!res.ok) {
+      throw new Error("Failed to fetch subscription plans");
+    }
+    return res.json();
+  }
+
+  async createSubscriptionCheckoutOrder(
+    planId: "monthly" | "annual"
+  ): Promise<SubscriptionCheckoutOrderResponse> {
+    const res = await fetch(`${getApiBaseUrl()}/subscriptions/checkout/order`, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify({ plan_id: planId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to initialize checkout order");
+    }
+    return res.json();
+  }
+
+  async getAdminSubscriptionPlans(): Promise<AdminSubscriptionPlansResponse> {
+    const token =
+      typeof window !== "undefined"
+        ? localStorage.getItem("admin_token") || localStorage.getItem("auth_token") || ""
+        : "";
+    const url = buildApiUrl("/admin/subscriptions/plans");
+    const res = await fetch(url.toString(), {
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to load subscription plans");
+    }
+    return res.json();
+  }
+
+  async updateAdminSubscriptionPlan(
+    planCode: string,
+    payload: AdminSubscriptionPlanUpdateRequest
+  ): Promise<SubscriptionPlanItem> {
+    const token =
+      typeof window !== "undefined"
+        ? localStorage.getItem("admin_token") || localStorage.getItem("auth_token") || ""
+        : "";
+    const url = buildApiUrl(`/admin/subscriptions/plans/${encodeURIComponent(planCode)}`);
+    const res = await fetch(url.toString(), {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to update subscription plan");
     }
     return res.json();
   }
