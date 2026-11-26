@@ -192,7 +192,7 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
   return (
     <div
       data-testid={`exam-card-${exam.id}`}
-      className={`relative h-full flex flex-col justify-between p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/80 border-t-4 ${
+      className={`relative h-auto md:h-full min-h-0 md:min-h-[260px] flex flex-col justify-between p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/80 border-t-4 ${
         isDrill ? "border-t-emerald-500" : "border-t-indigo-600"
       } hover:border-indigo-300 shadow-sm hover:shadow-md hover:-translate-y-0.5 select-none transition-all duration-200 group ${className}`}
     >
@@ -271,7 +271,7 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
           <Link href={targetHref} className="block group-hover:text-indigo-600 transition-colors">
             <h3
               data-testid="exam-card-title"
-              className={`text-base sm:text-lg font-bold text-slate-900 leading-snug tracking-tight line-clamp-2 min-h-[2.5rem] sm:min-h-[3rem] ${
+              className={`text-base sm:text-lg font-bold text-slate-900 leading-snug tracking-tight line-clamp-2 min-h-0 md:min-h-[3rem] ${
                 lang === "bn" ? "font-bengali" : ""
               }`}
             >

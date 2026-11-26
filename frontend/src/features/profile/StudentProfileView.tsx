@@ -460,7 +460,7 @@ export const StudentProfileView: React.FC = () => {
           <div className="space-y-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-brand-primary bg-brand-primary-light/60 rounded-full border border-brand-primary/20">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{siteConfig.name} • {siteConfig.nameBn}</span>
+              <span>{lang === "bn" ? "পরীক্ষাগ্রিড" : "ParikshaGrid"}</span>
             </span>
             <h1 className="text-2xl font-black text-slate-900 tracking-tight pt-1">
               Aspirant Student Profile

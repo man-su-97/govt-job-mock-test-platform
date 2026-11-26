@@ -578,7 +578,7 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
     : "";
 
   return (
-    <div className="space-y-6 pb-28 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto selection:bg-brand-primary selection:text-white">
+    <div className="space-y-6 pb-24 md:pb-12 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto selection:bg-brand-primary selection:text-white">
       {/* ── 1. Hero Banner ─────────────────────────────────────────────────── */}
       <div className="relative p-6 sm:p-8 rounded-app overflow-hidden bg-gradient-to-br from-brand-primary-dark via-slate-900 to-brand-primary-dark border border-brand-primary/30 shadow-soft text-white select-none">
         <div className="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 rounded-full bg-rose-500/15 blur-3xl pointer-events-none" />

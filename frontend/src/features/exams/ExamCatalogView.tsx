@@ -1013,7 +1013,7 @@ export const ExamCatalogView: React.FC = () => {
               </div>
             </Card>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 auto-rows-fr items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 md:auto-rows-fr items-stretch">
               {filteredExams.map((exam) => {
                 const isDrill =
                   exam.exam_type === "TOPIC_PRACTICE" ||

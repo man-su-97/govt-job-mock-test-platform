@@ -524,7 +524,7 @@ export const DashboardView: React.FC = () => {
             </Button>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 auto-rows-fr items-stretch" data-testid="exams-list-container">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 md:auto-rows-fr items-stretch" data-testid="exams-list-container">
             {displayedExams.map((exam) => (
               <ExamCard key={exam.id} exam={exam} />
             ))}

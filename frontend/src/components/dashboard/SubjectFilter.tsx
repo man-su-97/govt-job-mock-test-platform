@@ -239,9 +239,9 @@ export const SubjectFilter: React.FC<SubjectFilterProps> = ({
             </button>
           )}
 
-          {/* Quick Scroll Chevron Controls for Subject Cards (mobile / overflow view) */}
+          {/* Quick Scroll Chevron Controls for Subject Cards (desktop overflow only) */}
           {(canScrollLeftSubject || canScrollRightSubject) && (
-            <div className="flex items-center gap-1 sm:hidden">
+            <div className="hidden md:flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => scrollSubjectByAmount(-180)}
@@ -356,8 +356,8 @@ export const SubjectFilter: React.FC<SubjectFilterProps> = ({
               </span>
             </span>
 
-            {/* Quick Scroll Chevron Controls for Chapters */}
-            <div className="flex items-center gap-1">
+            {/* Quick Scroll Chevron Controls for Chapters (desktop overflow only) */}
+            <div className="hidden md:flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => scrollChapterByAmount(-180)}
