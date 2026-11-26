@@ -25,7 +25,7 @@ function BottomNavContent() {
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-brand-surface-card/95 backdrop-blur-md border-t border-slate-200 py-1.5 sm:py-2 shadow-soft safe-area-bottom">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-brand-surface-card/95 backdrop-blur-md border-t border-slate-200 py-1.5 sm:py-2 shadow-soft safe-area-bottom">
       <div className="w-full max-w-3xl mx-auto flex items-center justify-around px-3 md:px-6">
         {navItems.map((item) => {
           const isActive = item.isActive;

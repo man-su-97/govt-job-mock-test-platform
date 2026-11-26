@@ -87,6 +87,7 @@ const { AdminMockEditor, formatToKolkataDatetimeLocal, parseKolkataInputToISO } 
 const { QuestionPreviewTable } = require(path.resolve(__dirname, "../../src/components/admin/QuestionPreviewTable.tsx"));
 const { TargetExaminationsSection } = require(path.resolve(__dirname, "../../src/components/dashboard/TargetExaminationsSection.tsx"));
 const { MockTestCard } = require(path.resolve(__dirname, "../../src/components/exam/ExamCard.tsx"));
+const { Navbar } = require(path.resolve(__dirname, "../../src/components/Navbar.tsx"));
 
 describe("ParikshaGrid E2E Suite", () => {
   // ── Track 1: Public & Razorpay Compliance ────────────────────────────────────
@@ -675,6 +676,57 @@ describe("ParikshaGrid E2E Suite", () => {
         layoutSource.includes("pb-28"),
         "StudentLayout should enforce pb-28 clearance"
       );
+    });
+
+    it("6.6 ExamCard normalizes ALL-CAPS titles, BottomNav hides on md+, and ExamCatalogView renders e-commerce filter layout", () => {
+      const capsExam = {
+        id: "exam-caps-1",
+        title_en: "COMPOUND INTEREST MOCK TEST",
+        title_bn: "চক্রবৃদ্ধি সুদ মক টেস্ট",
+        exam_type: "TOPIC_PRACTICE",
+        subject: "Math",
+        chapter: "Compound Interest",
+        question_count: 20,
+        duration_minutes: 20,
+        total_marks: 20,
+        negative_marks_per_question: 0,
+        is_free: true,
+      };
+      const cardHtml = renderToStaticMarkup(React.createElement(MockTestCard, { exam: capsExam }));
+      assert.ok(
+        cardHtml.includes("Compound Interest Mock Test"),
+        "MockTestCard should normalize ALL-CAPS title to Title Case"
+      );
+
+      const navHtml = renderToStaticMarkup(React.createElement(BottomNav));
+      assert.ok(navHtml.includes("md:hidden"), "BottomNav should be hidden on md+ viewports");
+
+      const fs = require("fs");
+      const catalogSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/features/exams/ExamCatalogView.tsx"),
+        "utf-8"
+      );
+      assert.ok(
+        catalogSource.includes("lg:grid-cols-[260px_1fr]"),
+        "ExamCatalogView should render desktop sticky filter sidebar grid"
+      );
+      assert.ok(
+        catalogSource.includes("mobile-filter-trigger"),
+        "ExamCatalogView should render mobile filter trigger toolbar"
+      );
+    });
+
+    it("6.7 Navbar renders desktop top navigation bar with brand, nav links, and guest CTAs", () => {
+      const html = renderToStaticMarkup(React.createElement(Navbar));
+      assert.ok(html.includes("hidden md:flex"), "Navbar should use hidden md:flex");
+      assert.ok(html.includes("ParikshaGrid"), "Navbar missing ParikshaGrid brand");
+      assert.ok(html.includes("পরীক্ষাগ্রিড"), "Navbar missing Bengali brand");
+      assert.ok(html.includes('href="/"'), "Navbar missing Home link");
+      assert.ok(html.includes('href="/exams"'), "Navbar missing Mock Tests link");
+      assert.ok(html.includes('href="/live-tests"'), "Navbar missing Live Tests link");
+      assert.ok(html.includes('href="/profile"'), "Navbar missing Profile link");
+      assert.ok(html.includes("Sign In"), "Navbar missing guest Sign In CTA");
+      assert.ok(html.includes("Get 25 Free Tests"), "Navbar missing Get 25 Free Tests CTA");
     });
   });
 });

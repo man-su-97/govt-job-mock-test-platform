@@ -200,6 +200,7 @@ class ApiClient {
           examType?: string;
           isFree?: boolean;
           isFeatured?: boolean;
+          limit?: number;
         }
       | string
   ): Promise<{ items: ExamListItem[]; total: number }> {
@@ -217,6 +218,7 @@ class ApiClient {
       if (params.examType) url.searchParams.append("exam_type", params.examType);
       if (params.isFree !== undefined) url.searchParams.append("is_free", String(params.isFree));
       if (params.isFeatured !== undefined) url.searchParams.append("is_featured", String(params.isFeatured));
+      if (params.limit !== undefined) url.searchParams.append("limit", String(params.limit));
     }
     const res = await fetch(url.toString(), {
       headers: this.getHeaders(),

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -8,8 +8,6 @@ import {
   ArrowLeft,
   Target,
   Sparkles,
-  ChevronLeft,
-  ChevronRight,
   Filter,
   Layers,
   Calculator,
@@ -20,6 +18,9 @@ import {
   Tag,
   Check,
   X,
+  Search,
+  SlidersHorizontal,
+  ShieldCheck,
 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { ExamListItem } from "@/types";
@@ -27,7 +28,23 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ExamCard } from "@/components/exam/ExamCard";
 
-// Standard Subject Definitions matching platform curriculum
+type ExamTab = "ALL" | "FULL_MOCK" | "TOPIC_PRACTICE";
+type AccessFilter = "all" | "free";
+type FilterGroupKey = "exam" | "subject" | "topic" | "access";
+
+interface FilterState {
+  category: string;
+  subject: string;
+  topic: string;
+  access: AccessFilter;
+}
+
+interface CategoryOption {
+  slug: string;
+  label: string;
+  labelBn?: string | null;
+}
+
 const MAJOR_SUBJECTS = [
   { key: "all", label: "All Subjects", labelBn: "সকল বিষয়", icon: Layers },
   { key: "Math", label: "Math", labelBn: "গণিত", icon: Calculator },
@@ -36,7 +53,6 @@ const MAJOR_SUBJECTS = [
   { key: "GK", label: "GK", labelBn: "সাধারণ জ্ঞান", icon: Globe },
 ];
 
-// Curated Topic/Chapter Suggestions for West Bengal Competitive Exams
 const CURATED_MATH_TOPICS = [
   "Compound Interest",
   "Simple Interest",
@@ -78,225 +94,158 @@ const CURATED_GK_TOPICS = [
   "Current Affairs & Static GK",
 ];
 
-const ALL_CURATED_TOPICS = [
-  "Compound Interest",
-  "Percentage",
-  "Profit & Loss",
-  "Indian History",
-  "Geography of West Bengal",
-  "Indian Polity & Constitution",
-  "Vocabulary",
-  "Grammar & Sentence Structure",
-  "Coding-Decoding",
-  "General Science",
-];
+const ALL_CURATED_TOPICS = Array.from(
+  new Set([
+    ...CURATED_MATH_TOPICS,
+    ...CURATED_ENGLISH_TOPICS,
+    ...CURATED_REASONING_TOPICS,
+    ...CURATED_GK_TOPICS,
+  ])
+);
+
+function examMatchesCategory(exam: ExamListItem, categorySlug: string): boolean {
+  if (categorySlug === "all") return true;
+  const target = categorySlug.toLowerCase().trim();
+  if (exam.category?.slug?.toLowerCase() === target) return true;
+  if (exam.categories && exam.categories.some((c) => c.slug?.toLowerCase() === target)) {
+    return true;
+  }
+  return false;
+}
+
+function examMatchesSubject(exam: ExamListItem, subject: string): boolean {
+  if (subject === "all") return true;
+  const subjectNorm = subject.toLowerCase().trim();
+  const examSubjectNorm = (exam.subject || "").toLowerCase().trim();
+  const examTitleEn = (exam.title_en || "").toLowerCase();
+  const examChapterNorm = (exam.chapter || "").toLowerCase();
+  return (
+    examSubjectNorm === subjectNorm ||
+    examTitleEn.includes(subjectNorm) ||
+    examChapterNorm.includes(subjectNorm)
+  );
+}
+
+function examMatchesTopic(exam: ExamListItem, topic: string): boolean {
+  if (topic === "all") return true;
+  const topicNorm = topic.toLowerCase().trim();
+  const examChapterNorm = (exam.chapter || "").toLowerCase().trim();
+  const examTitleEn = (exam.title_en || "").toLowerCase();
+  const examTitleBn = (exam.title_bn || "").toLowerCase();
+  const syllabusNotes = (exam.syllabus_notes || "").toLowerCase();
+  return (
+    examChapterNorm === topicNorm ||
+    examTitleEn.includes(topicNorm) ||
+    examTitleBn.includes(topicNorm) ||
+    syllabusNotes.includes(topicNorm)
+  );
+}
+
+function examMatchesAccess(exam: ExamListItem, access: AccessFilter): boolean {
+  if (access === "all") return true;
+  return Boolean(exam.is_free);
+}
+
+function filterExams(list: ExamListItem[], filters: FilterState): ExamListItem[] {
+  return list.filter(
+    (exam) =>
+      examMatchesCategory(exam, filters.category) &&
+      examMatchesSubject(exam, filters.subject) &&
+      examMatchesTopic(exam, filters.topic) &&
+      examMatchesAccess(exam, filters.access)
+  );
+}
+
+function getBaseTopicSuggestions(subject: string): string[] {
+  if (subject === "Math") return CURATED_MATH_TOPICS;
+  if (subject === "English") return CURATED_ENGLISH_TOPICS;
+  if (subject === "Reasoning") return CURATED_REASONING_TOPICS;
+  if (subject === "GK") return CURATED_GK_TOPICS;
+  return ALL_CURATED_TOPICS;
+}
 
 export const ExamCatalogView: React.FC = () => {
   const searchParams = useSearchParams();
-  const typeParam = searchParams.get("type"); // e.g. "TOPIC_PRACTICE"
-  const categoryParam = searchParams.get("category"); // e.g. "wbcs"
+  const typeParam = searchParams.get("type");
+  const categoryParam = searchParams.get("category");
   const topicParam = searchParams.get("topic") || searchParams.get("chapter");
   const subjectParam = searchParams.get("subject");
+  const accessParam = searchParams.get("access");
 
-  const [activeTab, setActiveTab] = useState<"ALL" | "FULL_MOCK" | "TOPIC_PRACTICE">(
+  const [activeTab, setActiveTab] = useState<ExamTab>(
     typeParam === "TOPIC_PRACTICE" ? "TOPIC_PRACTICE" : "ALL"
   );
   const [exams, setExams] = useState<ExamListItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>(categoryParam || "all");
   const [selectedSubject, setSelectedSubject] = useState<string>(subjectParam || "all");
   const [selectedTopic, setSelectedTopic] = useState<string>(topicParam || "all");
-  const [availableTopics, setAvailableTopics] = useState<string[]>(ALL_CURATED_TOPICS);
+  const [selectedAccess, setSelectedAccess] = useState<AccessFilter>(
+    accessParam === "free" ? "free" : "all"
+  );
+
+  const [remoteChaptersBySubject, setRemoteChaptersBySubject] = useState<
+    Record<string, string[]>
+  >({});
   const [isLoading, setIsLoading] = useState(true);
-  const [categories, setCategories] = useState<
-    Array<{
-      slug: string;
-      label: string;
-      labelBn?: string | null;
-    }>
-  >([
+  const [categories, setCategories] = useState<CategoryOption[]>([
     { slug: "all", label: "All Exams", labelBn: "সকল পরীক্ষা" },
   ]);
 
-  // ── Drag & Horizontal Scrolling State for Exam Categories ────────────────
-  const categoryScrollRef = useRef<HTMLDivElement>(null);
-  const [isCategoryMouseDown, setIsCategoryMouseDown] = useState(false);
-  const [categoryStartX, setCategoryStartX] = useState(0);
-  const [categoryScrollLeft, setCategoryScrollLeft] = useState(0);
-  const [isCategoryDragging, setIsCategoryDragging] = useState(false);
-  const [canScrollLeftCategory, setCanScrollLeftCategory] = useState(false);
-  const [canScrollRightCategory, setCanScrollRightCategory] = useState(false);
+  // Desktop & Drawer topic search state
+  const [desktopTopicSearch, setDesktopTopicSearch] = useState("");
+  const [drawerTopicSearch, setDrawerTopicSearch] = useState("");
 
-  const checkCategoryScrollability = useCallback(() => {
-    if (!categoryScrollRef.current) return;
-    const { scrollLeft, scrollWidth, clientWidth } = categoryScrollRef.current;
-    setCanScrollLeftCategory(scrollLeft > 2);
-    setCanScrollRightCategory(scrollLeft + clientWidth < scrollWidth - 2);
-  }, []);
+  // Mobile/Tablet Two-Pane Split Filter Drawer state
+  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const [activeDrawerGroup, setActiveDrawerGroup] = useState<FilterGroupKey>("exam");
+  const [draftFilters, setDraftFilters] = useState<FilterState>({
+    category: "all",
+    subject: "all",
+    topic: "all",
+    access: "all",
+  });
 
+  // Sync URL query params
   useEffect(() => {
-    checkCategoryScrollability();
-    const handleResize = () => checkCategoryScrollability();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [categories, checkCategoryScrollability]);
-
-  useEffect(() => {
-    if (!isCategoryMouseDown) return;
-    const handleGlobalMouseUp = () => {
-      setIsCategoryMouseDown(false);
-      setTimeout(() => setIsCategoryDragging(false), 50);
-      checkCategoryScrollability();
-    };
-    window.addEventListener("mouseup", handleGlobalMouseUp);
-    return () => window.removeEventListener("mouseup", handleGlobalMouseUp);
-  }, [isCategoryMouseDown, checkCategoryScrollability]);
-
-  const handleCategoryMouseDown = (e: React.MouseEvent) => {
-    if (!categoryScrollRef.current) return;
-    setIsCategoryMouseDown(true);
-    setIsCategoryDragging(false);
-    setCategoryStartX(e.pageX - categoryScrollRef.current.offsetLeft);
-    setCategoryScrollLeft(categoryScrollRef.current.scrollLeft);
-  };
-
-  const handleCategoryMouseMove = (e: React.MouseEvent) => {
-    if (!isCategoryMouseDown || !categoryScrollRef.current) return;
-    const x = e.pageX - categoryScrollRef.current.offsetLeft;
-    const walk = (x - categoryStartX) * 1.2;
-    if (Math.abs(walk) > 4) {
-      setIsCategoryDragging(true);
-      categoryScrollRef.current.scrollLeft = categoryScrollLeft - walk;
-      checkCategoryScrollability();
-    }
-  };
-
-  const handleCategoryMouseUp = () => {
-    setIsCategoryMouseDown(false);
-    setTimeout(() => setIsCategoryDragging(false), 50);
-    checkCategoryScrollability();
-  };
-
-  const handleCategoryMouseLeave = () => {
-    setIsCategoryMouseDown(false);
-    setTimeout(() => setIsCategoryDragging(false), 50);
-  };
-
-  const handleCategoryWheel = (e: React.WheelEvent) => {
-    if (!categoryScrollRef.current) return;
-    if (Math.abs(e.deltaX) < Math.abs(e.deltaY)) {
-      categoryScrollRef.current.scrollLeft += e.deltaY;
-      checkCategoryScrollability();
-    }
-  };
-
-  const scrollCategoryByAmount = (amount: number) => {
-    if (!categoryScrollRef.current) return;
-    categoryScrollRef.current.scrollBy({ left: amount, behavior: "smooth" });
-  };
-
-  // ── Drag & Horizontal Scrolling State for Topic Filter Pills ─────────────
-  const topicScrollRef = useRef<HTMLDivElement>(null);
-  const [isTopicMouseDown, setIsTopicMouseDown] = useState(false);
-  const [topicStartX, setTopicStartX] = useState(0);
-  const [topicScrollLeft, setTopicScrollLeft] = useState(0);
-  const [isTopicDragging, setIsTopicDragging] = useState(false);
-  const [canScrollLeftTopic, setCanScrollLeftTopic] = useState(false);
-  const [canScrollRightTopic, setCanScrollRightTopic] = useState(false);
-
-  const checkTopicScrollability = useCallback(() => {
-    if (!topicScrollRef.current) return;
-    const { scrollLeft, scrollWidth, clientWidth } = topicScrollRef.current;
-    setCanScrollLeftTopic(scrollLeft > 2);
-    setCanScrollRightTopic(scrollLeft + clientWidth < scrollWidth - 2);
-  }, []);
-
-  useEffect(() => {
-    checkTopicScrollability();
-    const handleResize = () => checkTopicScrollability();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [availableTopics, checkTopicScrollability]);
-
-  useEffect(() => {
-    if (!isTopicMouseDown) return;
-    const handleGlobalMouseUp = () => {
-      setIsTopicMouseDown(false);
-      setTimeout(() => setIsTopicDragging(false), 50);
-      checkTopicScrollability();
-    };
-    window.addEventListener("mouseup", handleGlobalMouseUp);
-    return () => window.removeEventListener("mouseup", handleGlobalMouseUp);
-  }, [isTopicMouseDown, checkTopicScrollability]);
-
-  const handleTopicMouseDown = (e: React.MouseEvent) => {
-    if (!topicScrollRef.current) return;
-    setIsTopicMouseDown(true);
-    setIsTopicDragging(false);
-    setTopicStartX(e.pageX - topicScrollRef.current.offsetLeft);
-    setTopicScrollLeft(topicScrollRef.current.scrollLeft);
-  };
-
-  const handleTopicMouseMove = (e: React.MouseEvent) => {
-    if (!isTopicMouseDown || !topicScrollRef.current) return;
-    const x = e.pageX - topicScrollRef.current.offsetLeft;
-    const walk = (x - topicStartX) * 1.2;
-    if (Math.abs(walk) > 4) {
-      setIsTopicDragging(true);
-      topicScrollRef.current.scrollLeft = topicScrollLeft - walk;
-      checkTopicScrollability();
-    }
-  };
-
-  const handleTopicMouseUp = () => {
-    setIsTopicMouseDown(false);
-    setTimeout(() => setIsTopicDragging(false), 50);
-    checkTopicScrollability();
-  };
-
-  const handleTopicMouseLeave = () => {
-    setIsTopicMouseDown(false);
-    setTimeout(() => setIsTopicDragging(false), 50);
-  };
-
-  const handleTopicWheel = (e: React.WheelEvent) => {
-    if (!topicScrollRef.current) return;
-    if (Math.abs(e.deltaX) < Math.abs(e.deltaY)) {
-      topicScrollRef.current.scrollLeft += e.deltaY;
-      checkTopicScrollability();
-    }
-  };
-
-  const scrollTopicByAmount = (amount: number) => {
-    if (!topicScrollRef.current) return;
-    topicScrollRef.current.scrollBy({ left: amount, behavior: "smooth" });
-  };
-
-  // ── Sync URL Query Parameters ────────────────────────────────────────────
-  useEffect(() => {
-    if (typeParam === "TOPIC_PRACTICE") {
-      setActiveTab("TOPIC_PRACTICE");
-    }
+    if (typeParam === "TOPIC_PRACTICE") setActiveTab("TOPIC_PRACTICE");
+    else if (typeParam === "FULL_MOCK") setActiveTab("FULL_MOCK");
   }, [typeParam]);
 
   useEffect(() => {
-    if (categoryParam) {
-      setSelectedCategory(categoryParam);
-    }
+    if (categoryParam) setSelectedCategory(categoryParam);
   }, [categoryParam]);
 
   useEffect(() => {
-    if (topicParam) {
-      setSelectedTopic(topicParam);
-    }
+    if (topicParam) setSelectedTopic(topicParam);
   }, [topicParam]);
 
   useEffect(() => {
-    if (subjectParam) {
-      setSelectedSubject(subjectParam);
-    }
+    if (subjectParam) setSelectedSubject(subjectParam);
   }, [subjectParam]);
 
-  // ── Load Remote Exam Categories ──────────────────────────────────────────
+  useEffect(() => {
+    if (accessParam === "free") setSelectedAccess("free");
+  }, [accessParam]);
+
+  // Lock body scroll & bind Escape key when filter drawer is open
+  useEffect(() => {
+    if (!isFilterDrawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsFilterDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFilterDrawerOpen]);
+
+  // Load Exam Categories
   useEffect(() => {
     async function loadCategories() {
       try {
@@ -318,61 +267,45 @@ export const ExamCatalogView: React.FC = () => {
     loadCategories();
   }, []);
 
-  // ── Load Topics/Chapters dynamically based on Selected Subject & Exams ───
+  // Load remote chapters scoped to active subject (cached per subject key)
   useEffect(() => {
-    async function loadChapters() {
+    const activeSubjects = Array.from(
+      new Set([
+        "all",
+        selectedSubject,
+        ...(isFilterDrawerOpen ? [draftFilters.subject] : []),
+      ])
+    );
+
+    activeSubjects.forEach(async (subj) => {
+      const cacheKey = subj.toLowerCase();
+      if (remoteChaptersBySubject[cacheKey]) return;
       try {
         const remoteChapters = await apiClient.getChapters(
-          selectedSubject !== "all" ? selectedSubject : undefined
+          subj !== "all" ? subj : undefined
         );
-
-        // Pick relevant curated base list
-        const baseSuggestions =
-          selectedSubject === "Math"
-            ? CURATED_MATH_TOPICS
-            : selectedSubject === "English"
-            ? CURATED_ENGLISH_TOPICS
-            : selectedSubject === "Reasoning"
-            ? CURATED_REASONING_TOPICS
-            : selectedSubject === "GK"
-            ? CURATED_GK_TOPICS
-            : ALL_CURATED_TOPICS;
-
-        // Also aggregate distinct chapters and subjects from loaded exams
-        const examChapters = exams
-          .map((e) => e.chapter)
-          .filter((c): c is string => Boolean(c && c.trim() && c.toLowerCase() !== "all"));
-
-        const combined = Array.from(
-          new Set([...remoteChapters, ...examChapters, ...baseSuggestions])
-        ).filter((item): item is string => Boolean(item && item.trim()));
-
-        setAvailableTopics(combined);
+        setRemoteChaptersBySubject((prev) => ({
+          ...prev,
+          [cacheKey]: remoteChapters || [],
+        }));
       } catch (err) {
         console.warn("Failed to load topic chapters:", err);
       }
-    }
-    loadChapters();
-  }, [selectedSubject, exams]);
+    });
+  }, [selectedSubject, draftFilters.subject, isFilterDrawerOpen, remoteChaptersBySubject]);
 
-  // ── Fetch Exams Catalog ──────────────────────────────────────────────────
+  // Fetch Exam Catalog for active tab (allows instant live faceted counts across all 4 filter groups)
   useEffect(() => {
     async function fetchCatalog() {
       setIsLoading(true);
       try {
         const res = await apiClient.getExams({
-          categorySlug: selectedCategory === "all" ? undefined : selectedCategory,
-          subject: selectedSubject === "all" ? undefined : selectedSubject,
           examType: activeTab === "ALL" ? undefined : activeTab,
+          limit: 100,
         });
 
-        // Fallback: If filtering by TOPIC_PRACTICE and 0 records found with exact TOPIC_PRACTICE enum,
-        // show tests that have chapter or subject drills so practice mode is accessible
         if (activeTab === "TOPIC_PRACTICE" && (!res.items || res.items.length === 0)) {
-          const allRes = await apiClient.getExams({
-            categorySlug: selectedCategory === "all" ? undefined : selectedCategory,
-            subject: selectedSubject === "all" ? undefined : selectedSubject,
-          });
+          const allRes = await apiClient.getExams({ limit: 100 });
           const drills = (allRes.items || []).filter(
             (e) =>
               e.exam_type === "TOPIC_PRACTICE" ||
@@ -391,113 +324,314 @@ export const ExamCatalogView: React.FC = () => {
       }
     }
     fetchCatalog();
-  }, [selectedCategory, activeTab, selectedSubject]);
+  }, [activeTab]);
 
-  // ── Client-side Filter Safeguard (matches chapter, title, and subject) ────
-  const displayedExams = useMemo(() => {
-    if (selectedTopic === "all" && selectedSubject === "all") {
-      return exams;
-    }
+  const appliedFilters: FilterState = useMemo(
+    () => ({
+      category: selectedCategory,
+      subject: selectedSubject,
+      topic: selectedTopic,
+      access: selectedAccess,
+    }),
+    [selectedCategory, selectedSubject, selectedTopic, selectedAccess]
+  );
 
-    return exams.filter((exam) => {
-      // 1. Topic Match
-      if (selectedTopic !== "all") {
-        const topicNorm = selectedTopic.toLowerCase().trim();
-        const examChapterNorm = (exam.chapter || "").toLowerCase().trim();
-        const examTitleEn = (exam.title_en || "").toLowerCase();
-        const examTitleBn = (exam.title_bn || "").toLowerCase();
-        const syllabusNotes = (exam.syllabus_notes || "").toLowerCase();
+  const filteredExams = useMemo(
+    () => filterExams(exams, appliedFilters),
+    [exams, appliedFilters]
+  );
 
-        const matchesChapter = examChapterNorm === topicNorm;
-        const matchesTitle = examTitleEn.includes(topicNorm) || examTitleBn.includes(topicNorm);
-        const matchesSyllabus = syllabusNotes.includes(topicNorm);
+  const stagedExams = useMemo(
+    () => filterExams(exams, draftFilters),
+    [exams, draftFilters]
+  );
 
-        if (!matchesChapter && !matchesTitle && !matchesSyllabus) {
-          return false;
-        }
-      }
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedCategory !== "all") count += 1;
+    if (selectedSubject !== "all") count += 1;
+    if (selectedTopic !== "all") count += 1;
+    if (selectedAccess !== "all") count += 1;
+    return count;
+  }, [selectedCategory, selectedSubject, selectedTopic, selectedAccess]);
 
-      // 2. Subject Match
-      if (selectedSubject !== "all") {
-        const subjectNorm = selectedSubject.toLowerCase().trim();
-        const examSubjectNorm = (exam.subject || "").toLowerCase().trim();
-        const examTitleEn = (exam.title_en || "").toLowerCase();
-        const examChapterNorm = (exam.chapter || "").toLowerCase();
+  const isAnyFilterActive = activeFilterCount > 0;
 
-        const matchesSubject =
-          examSubjectNorm === subjectNorm ||
-          examTitleEn.includes(subjectNorm) ||
-          examChapterNorm.includes(subjectNorm);
+  const handleResetFilters = useCallback(() => {
+    setSelectedCategory("all");
+    setSelectedSubject("all");
+    setSelectedTopic("all");
+    setSelectedAccess("all");
+    setDesktopTopicSearch("");
+  }, []);
 
-        if (!matchesSubject) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }, [exams, selectedTopic, selectedSubject]);
-
-  // Count tests available for a given topic
-  const getTopicCount = useCallback(
-    (topicName: string) => {
-      const topicNorm = topicName.toLowerCase().trim();
-      return exams.filter((e) => {
-        const ch = (e.chapter || "").toLowerCase().trim();
-        const tEn = (e.title_en || "").toLowerCase();
-        const tBn = (e.title_bn || "").toLowerCase();
-        return ch === topicNorm || tEn.includes(topicNorm) || tBn.includes(topicNorm);
-      }).length;
+  // Faceted count helpers parameterized by active filter state (shared between desktop sidebar & mobile drawer)
+  const getCategoryCount = useCallback(
+    (slug: string, state: FilterState) => {
+      return filterExams(exams, { ...state, category: slug }).length;
     },
     [exams]
   );
 
-  // Filter out topics with 0 published tests in current scope so students never hit empty dead-ends
-  const visibleTopics = useMemo(() => {
-    return availableTopics
-      .filter((topic) => {
-        // Keep active topic visible if currently selected so student can see/unselect it
-        if (selectedTopic.toLowerCase() === topic.toLowerCase()) {
-          return true;
+  const getSubjectCount = useCallback(
+    (subjectKey: string, state: FilterState) => {
+      return filterExams(exams, { ...state, subject: subjectKey }).length;
+    },
+    [exams]
+  );
+
+  const getTopicCount = useCallback(
+    (topicName: string, state: FilterState) => {
+      return filterExams(exams, { ...state, topic: topicName }).length;
+    },
+    [exams]
+  );
+
+  const getAccessCount = useCallback(
+    (access: AccessFilter, state: FilterState) => {
+      return filterExams(exams, { ...state, access }).length;
+    },
+    [exams]
+  );
+
+  const getTopicsForSubject = useCallback(
+    (subjectKey: string) => {
+      const normalizedSubject = subjectKey.toLowerCase().trim();
+      const remoteList =
+        normalizedSubject === "all"
+          ? remoteChaptersBySubject["all"] || []
+          : remoteChaptersBySubject[normalizedSubject] || [];
+
+      const scopedExams =
+        normalizedSubject === "all"
+          ? exams
+          : exams.filter((e) => examMatchesSubject(e, subjectKey));
+
+      const examChapters = scopedExams
+        .map((e) => e.chapter)
+        .filter((c): c is string => Boolean(c && c.trim() && c.toLowerCase() !== "all"));
+
+      const baseSuggestions = getBaseTopicSuggestions(subjectKey);
+
+      const seen = new Set<string>();
+      const merged: string[] = [];
+      for (const raw of [...remoteList, ...examChapters, ...baseSuggestions]) {
+        const trimmed = (raw || "").trim();
+        if (!trimmed || trimmed.toLowerCase() === "all") continue;
+        const key = trimmed.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(trimmed);
         }
-        return getTopicCount(topic) > 0;
-      })
-      .sort((a, b) => getTopicCount(b) - getTopicCount(a));
-  }, [availableTopics, getTopicCount, selectedTopic]);
+      }
+      return merged;
+    },
+    [remoteChaptersBySubject, exams]
+  );
 
-  const isAnyFilterActive = selectedTopic !== "all" || selectedSubject !== "all";
+  const buildVisibleTopics = useCallback(
+    (state: FilterState, query: string) => {
+      const normalizedQuery = query.trim().toLowerCase();
+      const subjectTopics = getTopicsForSubject(state.subject);
+      return subjectTopics
+        .filter((topic) => {
+          const count = getTopicCount(topic, state);
+          if (count === 0 && state.topic.toLowerCase() !== topic.toLowerCase()) {
+            return false;
+          }
+          if (normalizedQuery && !topic.toLowerCase().includes(normalizedQuery)) {
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => getTopicCount(b, state) - getTopicCount(a, state));
+    },
+    [getTopicsForSubject, getTopicCount]
+  );
 
-  const handleResetFilters = () => {
-    setSelectedTopic("all");
-    setSelectedSubject("all");
+  const buildVisibleCategories = useCallback(
+    (state: FilterState) => {
+      return categories.filter((cat) => {
+        if (cat.slug === "all") return true;
+        if (state.category === cat.slug) return true;
+        return getCategoryCount(cat.slug, state) > 0;
+      });
+    },
+    [categories, getCategoryCount]
+  );
+
+  const desktopVisibleCategories = useMemo(
+    () => buildVisibleCategories(appliedFilters),
+    [buildVisibleCategories, appliedFilters]
+  );
+
+  const drawerVisibleCategories = useMemo(
+    () => buildVisibleCategories(draftFilters),
+    [buildVisibleCategories, draftFilters]
+  );
+
+  const desktopVisibleTopics = useMemo(
+    () => buildVisibleTopics(appliedFilters, desktopTopicSearch),
+    [buildVisibleTopics, appliedFilters, desktopTopicSearch]
+  );
+
+  const drawerVisibleTopics = useMemo(
+    () => buildVisibleTopics(draftFilters, drawerTopicSearch),
+    [buildVisibleTopics, draftFilters, drawerTopicSearch]
+  );
+
+  const resolveTopicForSubject = useCallback(
+    (currentTopic: string, nextSubject: string, state: FilterState): string => {
+      if (currentTopic === "all") return "all";
+      const nextTopics = getTopicsForSubject(nextSubject);
+      const existsInSubject = nextTopics.some(
+        (t) => t.toLowerCase() === currentTopic.toLowerCase()
+      );
+      if (!existsInSubject) return "all";
+      const nextCount = getTopicCount(currentTopic, {
+        ...state,
+        subject: nextSubject,
+      });
+      return nextCount > 0 ? currentTopic : "all";
+    },
+    [getTopicsForSubject, getTopicCount]
+  );
+
+  const handleDesktopSubjectSelect = useCallback(
+    (nextSubject: string) => {
+      setSelectedSubject(nextSubject);
+      setSelectedTopic((prevTopic) =>
+        resolveTopicForSubject(prevTopic, nextSubject, appliedFilters)
+      );
+    },
+    [resolveTopicForSubject, appliedFilters]
+  );
+
+  const handleDrawerSubjectSelect = useCallback(
+    (nextSubject: string) => {
+      setDraftFilters((prev) => ({
+        ...prev,
+        subject: nextSubject,
+        topic: resolveTopicForSubject(prev.topic, nextSubject, prev),
+      }));
+    },
+    [resolveTopicForSubject]
+  );
+
+  const selectedCategoryLabel = useMemo(() => {
+    if (selectedCategory === "all") return null;
+    return categories.find((c) => c.slug === selectedCategory)?.label || selectedCategory;
+  }, [categories, selectedCategory]);
+
+  const openFilterDrawer = () => {
+    setDraftFilters({
+      category: selectedCategory,
+      subject: selectedSubject,
+      topic: selectedTopic,
+      access: selectedAccess,
+    });
+    setDrawerTopicSearch("");
+    setIsFilterDrawerOpen(true);
   };
 
+  const applyDrawerFilters = () => {
+    setSelectedCategory(draftFilters.category);
+    setSelectedSubject(draftFilters.subject);
+    setSelectedTopic(draftFilters.topic);
+    setSelectedAccess(draftFilters.access);
+    setIsFilterDrawerOpen(false);
+  };
+
+  const clearDrawerFilters = () => {
+    setDraftFilters({
+      category: "all",
+      subject: "all",
+      topic: "all",
+      access: "all",
+    });
+    setDrawerTopicSearch("");
+  };
+
+  // Active chips list shared between mobile toolbar and desktop active summary
+  const activeChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onClear: () => void }> = [];
+    if (selectedCategory !== "all" && selectedCategoryLabel) {
+      chips.push({
+        key: "category",
+        label: selectedCategoryLabel,
+        onClear: () => setSelectedCategory("all"),
+      });
+    }
+    if (selectedSubject !== "all") {
+      chips.push({
+        key: "subject",
+        label: selectedSubject,
+        onClear: () => setSelectedSubject("all"),
+      });
+    }
+    if (selectedTopic !== "all") {
+      chips.push({
+        key: "topic",
+        label: selectedTopic,
+        onClear: () => setSelectedTopic("all"),
+      });
+    }
+    if (selectedAccess === "free") {
+      chips.push({
+        key: "access",
+        label: "Free Only",
+        onClear: () => setSelectedAccess("all"),
+      });
+    }
+    return chips;
+  }, [selectedCategory, selectedCategoryLabel, selectedSubject, selectedTopic, selectedAccess]);
+
+  const drawerGroups: Array<{
+    key: FilterGroupKey;
+    label: string;
+    hasActive: boolean;
+  }> = [
+    { key: "exam", label: "Target Exam", hasActive: draftFilters.category !== "all" },
+    { key: "subject", label: "Subject", hasActive: draftFilters.subject !== "all" },
+    { key: "topic", label: "Chapter / Topic", hasActive: draftFilters.topic !== "all" },
+    { key: "access", label: "Access", hasActive: draftFilters.access !== "all" },
+  ];
+
   return (
-    <div className="space-y-5 pb-24 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto">
-      {/* Header */}
-      <div className="flex items-center space-x-2">
-        <Link
-          href="/dashboard"
-          className="p-1 -ml-1 text-slate-600 hover:text-slate-900 touch-target"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </Link>
-        <div>
-          <h1 className="text-base md:text-lg font-bold text-slate-900">Examination Catalog</h1>
-          <p className="text-[11px] sm:text-xs text-slate-500">
-            Official government examination mocks &amp; topic-wise practice drills
-          </p>
+    <div className="space-y-4 sm:space-y-5 pb-24 lg:pb-10 pt-4 px-4 sm:px-6 lg:px-8 w-full max-w-3xl lg:max-w-6xl mx-auto">
+      {/* ── Top Header ─────────────────────────────────────────────────────── */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center space-x-2 min-w-0">
+          <Link
+            href="/dashboard"
+            className="p-1 -ml-1 text-slate-600 hover:text-slate-900 touch-target shrink-0"
+            aria-label="Back to dashboard"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+          <div className="min-w-0">
+            <h1 className="text-base md:text-lg font-bold text-slate-900 truncate">
+              Examination Catalog
+            </h1>
+            <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+              Official government examination mocks &amp; topic-wise practice drills
+            </p>
+          </div>
         </div>
+
+        <span className="hidden lg:inline-flex items-center px-3 py-1 rounded-full bg-slate-100 text-xs font-semibold text-slate-600 shrink-0">
+          {filteredExams.length} {filteredExams.length === 1 ? "test" : "tests"}
+        </span>
       </div>
 
-      {/* ── Mode Switcher Tabs: All vs Full Mocks vs Practice Drills ── */}
+      {/* ── Mode Switcher Tabs: All vs Full Mocks vs Practice Drills ───────── */}
       <div className="flex items-center gap-1.5 p-1.5 bg-slate-100 rounded-xl border border-slate-200">
         <button
           type="button"
           onClick={() => setActiveTab("ALL")}
           className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
             activeTab === "ALL"
-              ? "bg-white text-slate-900 shadow-xs"
+              ? "bg-white text-slate-900 shadow-sm"
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
@@ -508,11 +642,11 @@ export const ExamCatalogView: React.FC = () => {
           onClick={() => setActiveTab("FULL_MOCK")}
           className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === "FULL_MOCK"
-              ? "bg-white text-brand-primary-dark shadow-xs"
+              ? "bg-white text-brand-primary-dark shadow-sm"
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          <BookOpen className="w-3.5 h-3.5" />
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
           <span>Full Mocks</span>
         </button>
         <button
@@ -520,18 +654,18 @@ export const ExamCatalogView: React.FC = () => {
           onClick={() => setActiveTab("TOPIC_PRACTICE")}
           className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === "TOPIC_PRACTICE"
-              ? "bg-brand-primary text-white shadow-xs"
+              ? "bg-brand-primary text-white shadow-sm"
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          <Target className="w-3.5 h-3.5" />
+          <Target className="w-3.5 h-3.5 shrink-0" />
           <span>Practice Drills</span>
         </button>
       </div>
 
       {/* Practice Mode Informational Banner */}
       {activeTab === "TOPIC_PRACTICE" && (
-        <div className="p-3 sm:p-4 bg-emerald-50 border border-emerald-300 rounded-xl flex items-start gap-2.5 text-xs text-emerald-950 animate-in fade-in duration-200">
+        <div className="p-3 sm:p-4 bg-emerald-50 border border-emerald-300 rounded-xl flex items-start gap-2.5 text-xs text-emerald-950">
           <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           <div className="space-y-0.5">
             <span className="font-bold block">Unlimited Free Practice Drills (অনুশীলন)</span>
@@ -542,370 +676,655 @@ export const ExamCatalogView: React.FC = () => {
         </div>
       )}
 
-      {/* ── Category Pills (Horizontal Scroll with Drag Gesture & No Scrollbar) ── */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between px-0.5">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            Filter by Exam / পরীক্ষা ফিল্টার
-          </span>
+      {/* ── Mobile & Tablet Compact Filter Toolbar (< lg) ──────────────────── */}
+      <div className="lg:hidden flex items-center gap-2 py-1">
+        <button
+          type="button"
+          onClick={openFilterDrawer}
+          data-testid="mobile-filter-trigger"
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors shrink-0 min-h-[40px] cursor-pointer ${
+            isAnyFilterActive
+              ? "bg-indigo-50 border-brand-primary/40 text-brand-primary"
+              : "bg-white border-slate-200 text-slate-800 hover:bg-slate-50"
+          }`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+          <span>Filters</span>
+          {activeFilterCount > 0 && (
+            <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-brand-primary text-white text-[10px] font-black leading-none">
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
 
-          {/* Quick Scroll Chevron Controls */}
-          <div className="flex items-center gap-1">
+        {/* Horizontal Dismissible Active Chips */}
+        <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+          {activeChips.map((chip) => (
             <button
+              key={chip.key}
               type="button"
-              onClick={() => scrollCategoryByAmount(-180)}
-              disabled={!canScrollLeftCategory}
-              aria-label="Scroll left"
-              className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
-                canScrollLeftCategory
-                  ? "bg-slate-200 hover:bg-brand-primary text-slate-700 hover:text-white cursor-pointer"
-                  : "bg-slate-100 text-slate-300 cursor-not-allowed opacity-40"
-              }`}
+              onClick={chip.onClear}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-indigo-50 text-brand-primary border border-indigo-200 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:bg-indigo-100 transition-colors"
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>{chip.label}</span>
+              <X className="w-3 h-3 shrink-0" />
             </button>
-            <button
-              type="button"
-              onClick={() => scrollCategoryByAmount(180)}
-              disabled={!canScrollRightCategory}
-              aria-label="Scroll right"
-              className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
-                canScrollRightCategory
-                  ? "bg-slate-200 hover:bg-brand-primary text-slate-700 hover:text-white cursor-pointer"
-                  : "bg-slate-100 text-slate-300 cursor-not-allowed opacity-40"
-              }`}
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="relative overflow-hidden -mx-4 px-4 sm:mx-0 sm:px-0">
-          <div
-            ref={categoryScrollRef}
-            onMouseDown={handleCategoryMouseDown}
-            onMouseMove={handleCategoryMouseMove}
-            onMouseUp={handleCategoryMouseUp}
-            onMouseLeave={handleCategoryMouseLeave}
-            onWheel={handleCategoryWheel}
-            onScroll={checkCategoryScrollability}
-            className="flex flex-row overflow-x-auto gap-2.5 pr-6 pb-2 pt-1 w-full no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] touch-pan-x cursor-grab active:cursor-grabbing select-none"
-          >
-            {categories.map((cat) => {
-              const isSelected = selectedCategory === cat.slug;
-              return (
-                <button
-                  key={cat.slug}
-                  type="button"
-                  onClick={() => {
-                    if (isCategoryDragging) return;
-                    setSelectedCategory(cat.slug);
-                  }}
-                  className={`flex-shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all touch-target min-h-[36px] cursor-pointer select-none active:scale-95 ${
-                    isSelected
-                      ? "bg-brand-primary text-white shadow-sm font-bold"
-                      : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                  }`}
-                >
-                  <span>{cat.label}</span>
-                  {cat.labelBn && cat.labelBn !== cat.label && (
-                    <span className="font-bengali text-[11px] opacity-80 ml-1">
-                      ({cat.labelBn})
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Subtle right-edge scroll fade indicator so trailing pills don't clip abruptly */}
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute right-0 top-0 bottom-0 w-6 bg-gradient-to-l from-white via-white/80 to-transparent z-10 transition-opacity duration-150 ${
-              canScrollRightCategory ? "opacity-100" : "opacity-0"
-            }`}
-          />
-        </div>
-      </div>
-
-      {/* ── TOPIC & SUBJECT WISE FILTER SECTION ───────────────────────────── */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 sm:p-4 space-y-3.5">
-        {/* Section Header with Active Filter Count & Reset */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-brand-primary">
-              <Tag className="w-3.5 h-3.5" />
-            </div>
-            <div>
-              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                Topic-Wise Filter / অধ্যায় ফিল্টার
-              </h2>
-              <p className="text-[10px] text-slate-500 hidden sm:block">
-                Target specific chapters &amp; high-yield PYQ topics
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {isAnyFilterActive && (
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-primary hover:text-brand-primary-dark bg-indigo-50/70 hover:bg-indigo-100/70 px-2.5 py-1 rounded-full transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset Topics</span>
-              </button>
-            )}
-
-            {/* Quick Scroll Chevron Controls for Topics */}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => scrollTopicByAmount(-180)}
-                disabled={!canScrollLeftTopic}
-                aria-label="Scroll topics left"
-                className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
-                  canScrollLeftTopic
-                    ? "bg-slate-200 hover:bg-brand-primary text-slate-700 hover:text-white cursor-pointer"
-                    : "bg-slate-100 text-slate-300 cursor-not-allowed opacity-40"
-                }`}
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollTopicByAmount(180)}
-                disabled={!canScrollRightTopic}
-                aria-label="Scroll topics right"
-                className={`w-5 h-5 rounded-md flex items-center justify-center transition-all ${
-                  canScrollRightTopic
-                    ? "bg-slate-200 hover:bg-brand-primary text-slate-700 hover:text-white cursor-pointer"
-                    : "bg-slate-100 text-slate-300 cursor-not-allowed opacity-40"
-                }`}
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 1. Subject Selector Chips (Compact Row) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar [-ms-overflow-style:none] [scrollbar-width:none]">
-          {MAJOR_SUBJECTS.map((subj) => {
-            const isSelected = selectedSubject.toLowerCase() === subj.key.toLowerCase();
-            const Icon = subj.icon;
-            return (
-              <button
-                key={subj.key}
-                type="button"
-                onClick={() => {
-                  setSelectedSubject(subj.key);
-                  setSelectedTopic("all");
-                }}
-                className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none active:scale-95 ${
-                  isSelected
-                    ? "bg-slate-900 text-white shadow-xs font-bold"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 border border-transparent"
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${isSelected ? "text-white" : "text-slate-500"}`} />
-                <span>{subj.label}</span>
-                {subj.labelBn && subj.key !== "all" && (
-                  <span className="font-bengali text-[10px] opacity-80 hidden sm:inline">
-                    ({subj.labelBn})
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* 2. Drag & Scrollable Topic / Chapter Pills */}
-        <div className="relative overflow-hidden -mx-3 px-3 sm:mx-0 sm:px-0">
-          <div
-            ref={topicScrollRef}
-            onMouseDown={handleTopicMouseDown}
-            onMouseMove={handleTopicMouseMove}
-            onMouseUp={handleTopicMouseUp}
-            onMouseLeave={handleTopicMouseLeave}
-            onWheel={handleTopicWheel}
-            onScroll={checkTopicScrollability}
-            className="flex flex-row overflow-x-auto gap-2 pr-6 pb-1.5 pt-0.5 w-full no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] touch-pan-x cursor-grab active:cursor-grabbing select-none"
-          >
-            {/* All Topics Default Pill */}
-            <button
-              type="button"
-              onClick={() => {
-                if (isTopicDragging) return;
-                setSelectedTopic("all");
-              }}
-              className={`flex-shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold transition-all touch-target min-h-[32px] cursor-pointer select-none active:scale-95 flex items-center gap-1.5 ${
-                selectedTopic === "all"
-                  ? "bg-brand-primary text-white shadow-xs font-bold"
-                  : "bg-slate-50 text-slate-600 border border-slate-200 hover:border-slate-300 hover:bg-slate-100"
-              }`}
-            >
-              <span>All Topics (সকল অধ্যায়)</span>
-              {selectedTopic === "all" && <Check className="w-3 h-3 text-white" />}
-            </button>
-
-            {/* Individual Topic Pills (Filtered to topics with >= 1 published test in scope) */}
-            {visibleTopics.map((topic) => {
-              const isSelected = selectedTopic.toLowerCase() === topic.toLowerCase();
-              const matchCount = getTopicCount(topic);
-
-              return (
-                <button
-                  key={topic}
-                  type="button"
-                  onClick={() => {
-                    if (isTopicDragging) return;
-                    setSelectedTopic(isSelected ? "all" : topic);
-                  }}
-                  className={`flex-shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold transition-all touch-target min-h-[32px] cursor-pointer select-none active:scale-95 flex items-center gap-1.5 ${
-                    isSelected
-                      ? "bg-brand-primary text-white shadow-xs font-bold ring-2 ring-brand-primary/20"
-                      : "bg-white text-slate-700 border border-slate-200 hover:border-brand-primary/40 hover:bg-indigo-50/40"
-                  }`}
-                >
-                  <span>{topic}</span>
-                  {matchCount > 0 && (
-                    <span
-                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                        isSelected
-                          ? "bg-white/20 text-white"
-                          : "bg-slate-100 text-slate-600 group-hover:bg-indigo-100 group-hover:text-brand-primary"
-                      }`}
-                    >
-                      {matchCount}
-                    </span>
-                  )}
-                  {isSelected && <Check className="w-3 h-3 text-white ml-0.5" />}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Subtle right-edge scroll fade indicator so pills and count badges don't clip abruptly */}
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute right-0 top-0 bottom-0 w-6 bg-gradient-to-l from-white via-white/80 to-transparent z-10 transition-opacity duration-150 ${
-              canScrollRightTopic ? "opacity-100" : "opacity-0"
-            }`}
-          />
-        </div>
-
-        {/* 3. Active Filter Status Tag */}
-        {selectedTopic !== "all" && (
-          <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-xs">
-            <div className="flex items-center gap-1.5 text-slate-600">
-              <span className="text-[11px] text-slate-400">Filtering:</span>
-              <span className="font-bold text-brand-primary bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md flex items-center gap-1">
-                {selectedTopic}
-                <button
-                  type="button"
-                  onClick={() => setSelectedTopic("all")}
-                  aria-label="Remove topic filter"
-                  className="hover:text-rose-600 ml-0.5 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
-              <span className="text-[11px] text-slate-500">
-                ({displayedExams.length} {displayedExams.length === 1 ? "test" : "tests"} found)
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSelectedTopic("all")}
-              className="text-[11px] text-slate-500 hover:text-slate-800 underline cursor-pointer"
-            >
-              Clear Topic
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* ── Mock Tests Grid ──────────────────────────────────────────────── */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-36 bg-slate-100 rounded-2xl animate-pulse" />
           ))}
         </div>
-      ) : displayedExams.length === 0 ? (
-        <Card className="p-8 text-center space-y-3 bg-white rounded-2xl border-slate-200">
-          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-            <Filter className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-sm font-bold text-slate-800">
-              {selectedTopic !== "all"
-                ? `No tests found for topic "${selectedTopic}"`
-                : "No mock tests found"}
-            </p>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
-              {selectedTopic !== "all"
-                ? `There are currently no mock tests cataloged under "${selectedTopic}" in this exam category. Try resetting the topic filter to view all available tests.`
-                : activeTab === "TOPIC_PRACTICE"
-                ? "No specific topic practice drills in this category yet. You can attempt any test in Practice Mode!"
-                : "No examinations currently available in this category."}
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-            {selectedTopic !== "all" && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setSelectedTopic("all")}
-                className="text-xs font-bold"
-              >
-                Clear Topic Filter
-              </Button>
-            )}
+        {/* Compact Matching Test Count */}
+        <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap shrink-0">
+          {filteredExams.length} {filteredExams.length === 1 ? "test" : "tests"}
+        </span>
+      </div>
 
+      {/* ── Main Desktop Split Layout (Sticky Left Sidebar + 2-Col Grid) ───── */}
+      <div className="lg:grid lg:grid-cols-[260px_1fr] lg:gap-6 lg:items-start">
+        {/* Desktop Sticky Left Filter Sidebar (lg+) */}
+        <aside
+          aria-label="Catalog Filters"
+          className="hidden lg:block sticky top-4 bg-white rounded-2xl border border-slate-200 p-4 space-y-5 max-h-[calc(100vh-2rem)] overflow-y-auto"
+        >
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-brand-primary" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                Filters
+              </h2>
+              {activeFilterCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-brand-primary text-white text-[10px] font-black">
+                  {activeFilterCount}
+                </span>
+              )}
+            </div>
             {isAnyFilterActive && (
-              <Button
-                variant="outline"
-                size="sm"
+              <button
+                type="button"
                 onClick={handleResetFilters}
-                className="text-xs font-bold"
+                className="text-[11px] font-semibold text-brand-primary hover:text-brand-primary-dark cursor-pointer"
               >
-                <RotateCcw className="w-3 h-3 mr-1" />
-                Reset All Filters
-              </Button>
-            )}
-
-            {activeTab === "TOPIC_PRACTICE" && !isAnyFilterActive && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setActiveTab("ALL")}
-                className="text-xs font-bold"
-              >
-                Show All Mock Tests
-              </Button>
+                Clear All
+              </button>
             )}
           </div>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 auto-rows-fr items-stretch">
-          {displayedExams.map((exam) => {
-            const isDrill =
-              exam.exam_type === "TOPIC_PRACTICE" ||
-              (activeTab === "TOPIC_PRACTICE" && exam.exam_type !== "FULL_MOCK");
 
-            return (
-              <ExamCard
-                key={exam.id}
-                exam={exam}
-                isDrill={isDrill}
+          {/* 1. Access Filter */}
+          <div className="space-y-2">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Access</span>
+            </h3>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { key: "all", label: "All", count: getAccessCount("all", appliedFilters) },
+                  { key: "free", label: "Free Only", count: getAccessCount("free", appliedFilters) },
+                ] as const
+              ).map((opt) => {
+                const isSelected = selectedAccess === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setSelectedAccess(opt.key)}
+                    className={`flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-indigo-50 border-brand-primary text-brand-primary font-bold"
+                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[10px] text-slate-500">{opt.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Target Exam Filter */}
+          <div className="space-y-2 border-t border-slate-100 pt-4">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Target className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Target Exam</span>
+            </h3>
+            <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+              {desktopVisibleCategories.map((cat) => {
+                const isSelected = selectedCategory === cat.slug;
+                const count = getCategoryCount(cat.slug, appliedFilters);
+                return (
+                  <button
+                    key={cat.slug}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat.slug)}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left cursor-pointer ${
+                      isSelected
+                        ? "bg-indigo-50 text-brand-primary font-bold"
+                        : "text-slate-700 hover:bg-slate-50 font-medium"
+                    }`}
+                  >
+                    <span className="truncate">{cat.label}</span>
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] text-slate-400">{count}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-brand-primary" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Subject Filter */}
+          <div className="space-y-2 border-t border-slate-100 pt-4">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Subject</span>
+            </h3>
+            <div className="space-y-1">
+              {MAJOR_SUBJECTS.map((subj) => {
+                const isSelected = selectedSubject.toLowerCase() === subj.key.toLowerCase();
+                const Icon = subj.icon;
+                const count = getSubjectCount(subj.key, appliedFilters);
+                return (
+                  <button
+                    key={subj.key}
+                    type="button"
+                    onClick={() => handleDesktopSubjectSelect(subj.key)}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-indigo-50 text-brand-primary font-bold"
+                        : "text-slate-700 hover:bg-slate-50 font-medium"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${isSelected ? "text-brand-primary" : "text-slate-400"}`} />
+                      <span className="truncate">{subj.label}</span>
+                    </span>
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] text-slate-400">{count}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-brand-primary" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4. Chapter / Topic Filter */}
+          <div className="space-y-2 border-t border-slate-100 pt-4">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Tag className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Chapter / Topic</span>
+            </h3>
+
+            {/* Quick Topic Search */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={desktopTopicSearch}
+                onChange={(e) => setDesktopTopicSearch(e.target.value)}
+                placeholder="Search topics..."
+                className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-brand-primary text-slate-800 placeholder:text-slate-400"
               />
-            );
-          })}
+              {desktopTopicSearch && (
+                <button
+                  type="button"
+                  onClick={() => setDesktopTopicSearch("")}
+                  aria-label="Clear topic search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+              <button
+                type="button"
+                onClick={() => setSelectedTopic("all")}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left cursor-pointer ${
+                  selectedTopic === "all"
+                    ? "bg-indigo-50 text-brand-primary font-bold"
+                    : "text-slate-700 hover:bg-slate-50 font-medium"
+                }`}
+              >
+                <span>All Topics</span>
+                {selectedTopic === "all" && <Check className="w-3.5 h-3.5 text-brand-primary shrink-0" />}
+              </button>
+
+              {desktopVisibleTopics.map((topic) => {
+                const isSelected = selectedTopic.toLowerCase() === topic.toLowerCase();
+                const count = getTopicCount(topic, appliedFilters);
+                return (
+                  <button
+                    key={topic}
+                    type="button"
+                    onClick={() => setSelectedTopic(isSelected ? "all" : topic)}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left cursor-pointer ${
+                      isSelected
+                        ? "bg-indigo-50 text-brand-primary font-bold"
+                        : "text-slate-700 hover:bg-slate-50 font-medium"
+                    }`}
+                  >
+                    <span className="truncate">{topic}</span>
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] text-slate-400">{count}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-brand-primary" />}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {desktopVisibleTopics.length === 0 && (
+                <p className="text-[11px] text-slate-400 px-2 py-2">No matching topics.</p>
+              )}
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Catalog Content Column */}
+        <div className="min-w-0 space-y-4">
+          {/* Desktop Active Chips Bar */}
+          {isAnyFilterActive && (
+            <div className="hidden lg:flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-500 mr-1">Active:</span>
+                {activeChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={chip.onClear}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-brand-primary border border-indigo-200 text-[11px] font-semibold cursor-pointer hover:bg-indigo-50 transition-colors"
+                  >
+                    <span>{chip.label}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 underline cursor-pointer"
+              >
+                Reset all
+              </button>
+            </div>
+          )}
+
+          {/* ── Mock Tests Grid ────────────────────────────────────────────── */}
+          {isLoading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-44 bg-slate-100 rounded-2xl animate-pulse" />
+              ))}
+            </div>
+          ) : filteredExams.length === 0 ? (
+            <Card className="p-8 text-center space-y-3 bg-white rounded-2xl border-slate-200">
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <Filter className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-slate-800">
+                  {selectedTopic !== "all"
+                    ? `No tests found for topic "${selectedTopic}"`
+                    : "No mock tests found"}
+                </p>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
+                  {isAnyFilterActive
+                    ? "Try clearing one or more filters to view matching mock tests and practice drills."
+                    : activeTab === "TOPIC_PRACTICE"
+                    ? "No specific topic practice drills in this category yet. You can attempt any test in Practice Mode!"
+                    : "No examinations currently available in this category."}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                {isAnyFilterActive && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleResetFilters}
+                    className="text-xs font-bold"
+                  >
+                    <RotateCcw className="w-3 h-3 mr-1" />
+                    Reset All Filters
+                  </Button>
+                )}
+
+                {activeTab === "TOPIC_PRACTICE" && !isAnyFilterActive && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setActiveTab("ALL")}
+                    className="text-xs font-bold"
+                  >
+                    Show All Mock Tests
+                  </Button>
+                )}
+              </div>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 auto-rows-fr items-stretch">
+              {filteredExams.map((exam) => {
+                const isDrill =
+                  exam.exam_type === "TOPIC_PRACTICE" ||
+                  (activeTab === "TOPIC_PRACTICE" && exam.exam_type !== "FULL_MOCK");
+
+                return (
+                  <ExamCard
+                    key={exam.id}
+                    exam={exam}
+                    isDrill={isDrill}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Mobile/Tablet Two-Pane Split Filter Modal (< lg) ───────────────── */}
+      {isFilterDrawerOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-[60] flex flex-col justify-end sm:justify-center sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Filter Mock Tests"
+        >
+          {/* Backdrop */}
+          <div
+            onClick={() => setIsFilterDrawerOpen(false)}
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
+          />
+
+          {/* Slide-up / Full-Height Two-Pane Sheet */}
+          <div className="relative z-10 w-full sm:max-w-lg h-[88vh] sm:h-[80vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-200 shrink-0">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-brand-primary" />
+                <h2 className="text-sm font-bold text-slate-900">Filters</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFilterDrawerOpen(false)}
+                aria-label="Close filters"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Two-Pane Body: 35% Left Category Rail + 65% Right Options Pane */}
+            <div className="flex-1 min-h-0 flex overflow-hidden">
+              {/* Left Category Sidebar (35%, bg-slate-50) */}
+              <div className="w-[35%] bg-slate-50 border-r border-slate-200 overflow-y-auto">
+                {drawerGroups.map((grp) => {
+                  const isActiveGroup = activeDrawerGroup === grp.key;
+                  return (
+                    <button
+                      key={grp.key}
+                      type="button"
+                      onClick={() => setActiveDrawerGroup(grp.key)}
+                      className={`w-full px-3 py-4 text-left text-xs border-b border-slate-200/70 flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
+                        isActiveGroup
+                          ? "bg-white text-brand-primary font-bold border-l-4 border-l-brand-primary"
+                          : "text-slate-700 font-medium hover:bg-slate-100/70"
+                      }`}
+                    >
+                      <span className="leading-snug">{grp.label}</span>
+                      {grp.hasActive && (
+                        <span className="w-2 h-2 rounded-full bg-brand-primary shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Right Options Pane (65%, bg-white) */}
+              <div className="w-[65%] bg-white overflow-y-auto p-3 space-y-1.5">
+                {activeDrawerGroup === "exam" &&
+                  drawerVisibleCategories.map((cat) => {
+                    const isSelected = draftFilters.category === cat.slug;
+                    const count = getCategoryCount(cat.slug, draftFilters);
+                    return (
+                      <button
+                        key={cat.slug}
+                        type="button"
+                        onClick={() =>
+                          setDraftFilters((prev) => ({ ...prev, category: cat.slug }))
+                        }
+                        className={`w-full min-h-[44px] px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
+                          isSelected
+                            ? "bg-indigo-50 text-brand-primary font-bold"
+                            : "text-slate-700 hover:bg-slate-50 font-medium"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <span className="block truncate">{cat.label}</span>
+                          {cat.labelBn && cat.labelBn !== cat.label && (
+                            <span className="block text-[10px] text-slate-400 font-bengali truncate">
+                              {cat.labelBn}
+                            </span>
+                          )}
+                        </div>
+                        <span className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] text-slate-400">{count}</span>
+                          <span
+                            className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                              isSelected
+                                ? "bg-brand-primary border-brand-primary text-white"
+                                : "border-slate-300"
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                {activeDrawerGroup === "subject" &&
+                  MAJOR_SUBJECTS.map((subj) => {
+                    const isSelected =
+                      draftFilters.subject.toLowerCase() === subj.key.toLowerCase();
+                    const Icon = subj.icon;
+                    const count = getSubjectCount(subj.key, draftFilters);
+                    return (
+                      <button
+                        key={subj.key}
+                        type="button"
+                        onClick={() => handleDrawerSubjectSelect(subj.key)}
+                        className={`w-full min-h-[44px] px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
+                          isSelected
+                            ? "bg-indigo-50 text-brand-primary font-bold"
+                            : "text-slate-700 hover:bg-slate-50 font-medium"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${
+                              isSelected ? "text-brand-primary" : "text-slate-400"
+                            }`}
+                          />
+                          <span className="truncate">{subj.label}</span>
+                        </span>
+                        <span className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] text-slate-400">{count}</span>
+                          <span
+                            className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                              isSelected
+                                ? "bg-brand-primary border-brand-primary text-white"
+                                : "border-slate-300"
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                {activeDrawerGroup === "topic" && (
+                  <div className="space-y-2">
+                    {/* Quick Topic Search Input */}
+                    <div className="sticky top-0 bg-white pb-1.5 z-10">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={drawerTopicSearch}
+                          onChange={(e) => setDrawerTopicSearch(e.target.value)}
+                          placeholder="Search chapter or topic..."
+                          className="w-full pl-8 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-brand-primary text-slate-800 placeholder:text-slate-400"
+                        />
+                        {drawerTopicSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setDrawerTopicSearch("")}
+                            aria-label="Clear topic search"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraftFilters((prev) => ({ ...prev, topic: "all" }))
+                      }
+                      className={`w-full min-h-[44px] px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
+                        draftFilters.topic === "all"
+                          ? "bg-indigo-50 text-brand-primary font-bold"
+                          : "text-slate-700 hover:bg-slate-50 font-medium"
+                      }`}
+                    >
+                      <span>All Topics (সকল অধ্যায়)</span>
+                      <span
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                          draftFilters.topic === "all"
+                            ? "bg-brand-primary border-brand-primary text-white"
+                            : "border-slate-300"
+                        }`}
+                      >
+                        {draftFilters.topic === "all" && <Check className="w-3 h-3 stroke-[3]" />}
+                      </span>
+                    </button>
+
+                    {drawerVisibleTopics.map((topic) => {
+                      const isSelected =
+                        draftFilters.topic.toLowerCase() === topic.toLowerCase();
+                      const count = getTopicCount(topic, draftFilters);
+                      return (
+                        <button
+                          key={topic}
+                          type="button"
+                          onClick={() =>
+                            setDraftFilters((prev) => ({
+                              ...prev,
+                              topic: isSelected ? "all" : topic,
+                            }))
+                          }
+                          className={`w-full min-h-[44px] px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
+                            isSelected
+                              ? "bg-indigo-50 text-brand-primary font-bold"
+                              : "text-slate-700 hover:bg-slate-50 font-medium"
+                          }`}
+                        >
+                          <span className="truncate">{topic}</span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            <span className="text-[11px] text-slate-400">{count}</span>
+                            <span
+                              className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                                isSelected
+                                  ? "bg-brand-primary border-brand-primary text-white"
+                                  : "border-slate-300"
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    {drawerVisibleTopics.length === 0 && (
+                      <p className="text-xs text-slate-400 text-center py-6">
+                        No matching chapters or topics found.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {activeDrawerGroup === "access" &&
+                  (
+                    [
+                      {
+                        key: "all",
+                        label: "All Tests (Free & Credit)",
+                        count: getAccessCount("all", draftFilters),
+                      },
+                      {
+                        key: "free",
+                        label: "Free Tests Only",
+                        count: getAccessCount("free", draftFilters),
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const isSelected = draftFilters.access === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() =>
+                          setDraftFilters((prev) => ({ ...prev, access: opt.key }))
+                        }
+                        className={`w-full min-h-[44px] px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
+                          isSelected
+                            ? "bg-indigo-50 text-brand-primary font-bold"
+                            : "text-slate-700 hover:bg-slate-50 font-medium"
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        <span className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] text-slate-400">{opt.count}</span>
+                          <span
+                            className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                              isSelected
+                                ? "bg-brand-primary border-brand-primary text-white"
+                                : "border-slate-300"
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {/* Live Sticky Footer */}
+            <div className="border-t border-slate-200 bg-white px-4 py-3 flex items-center gap-3 shrink-0 safe-area-bottom">
+              <button
+                type="button"
+                onClick={clearDrawerFilters}
+                className="px-4 py-3 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors min-h-[44px] cursor-pointer"
+              >
+                Clear All
+              </button>
+              <button
+                type="button"
+                onClick={applyDrawerFilters}
+                className="flex-1 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-brand-primary hover:bg-brand-primary-dark shadow-sm transition-colors min-h-[44px] cursor-pointer"
+              >
+                Show {stagedExams.length} {stagedExams.length === 1 ? "Test" : "Tests"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

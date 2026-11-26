@@ -1,5 +1,13 @@
 /** @type {import('next').NextConfig} */
-const backendTarget = process.env.INTERNAL_API_URL || (process.env.HOSTNAME ? 'http://backend:8000' : 'http://localhost:8000');
+const rawInternalUrl = (process.env.INTERNAL_API_URL || '')
+  .trim()
+  .replace(/^['"]+|['"]+$/g, '')
+  .trim()
+  .replace(/\/+$/, '');
+
+const backendTarget =
+  rawInternalUrl ||
+  (process.env.HOSTNAME ? 'http://backend:8000' : 'http://localhost:8000');
 
 const nextConfig = {
   reactStrictMode: true,
@@ -9,6 +17,9 @@ const nextConfig = {
     unoptimized: true,
   },
   async rewrites() {
+    if (!/^https?:\/\//i.test(backendTarget)) {
+      return [];
+    }
     return [
       {
         source: '/api/v1/:path*',

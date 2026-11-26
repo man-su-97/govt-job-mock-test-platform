@@ -16,6 +16,93 @@ import {
 } from "lucide-react";
 import { ExamListItem } from "@/types";
 
+const UPPERCASE_ACRONYMS = new Set([
+  "WBCS",
+  "WBPSC",
+  "WBPRB",
+  "WBP",
+  "GK",
+  "GS",
+  "SI",
+  "ASI",
+  "PYQ",
+  "PYQS",
+  "SSC",
+  "CGL",
+  "CHSL",
+  "MTS",
+  "RRB",
+  "NTPC",
+  "PSC",
+  "MCQ",
+  "MCQS",
+  "ICDS",
+  "UPSC",
+  "TET",
+  "PT",
+  "II",
+  "III",
+  "IV",
+  "VI",
+  "VII",
+  "VIII",
+  "IX",
+  "XI",
+  "XII",
+]);
+
+const MINOR_TITLE_WORDS = new Set([
+  "of",
+  "and",
+  "in",
+  "on",
+  "at",
+  "to",
+  "for",
+  "by",
+  "the",
+  "a",
+  "an",
+  "with",
+  "or",
+]);
+
+function normalizeAllCapsTitle(title: string): string {
+  // Only transform when the string contains uppercase ASCII letters and zero lowercase ASCII letters
+  if (!/[A-Z]/.test(title) || /[a-z]/.test(title)) {
+    return title;
+  }
+
+  return title
+    .split(/\s+/)
+    .map((token, idx) => {
+      const match = token.match(/^([^A-Za-z0-9]*)([A-Za-z0-9-]+)([^A-Za-z0-9]*)$/);
+      if (!match) return token;
+      const [, prefix, core, suffix] = match;
+
+      const formatSegment = (seg: string, segIdx: number): string => {
+        const upper = seg.toUpperCase();
+        if (upper === "PYQS") return "PYQs";
+        if (upper === "MCQS") return "MCQs";
+        if (UPPERCASE_ACRONYMS.has(upper)) return upper;
+
+        const lower = seg.toLowerCase();
+        if (idx > 0 && segIdx === 0 && MINOR_TITLE_WORDS.has(lower)) {
+          return lower;
+        }
+        return lower.charAt(0).toUpperCase() + lower.slice(1);
+      };
+
+      const formattedCore = core
+        .split("-")
+        .map((seg, segIdx) => formatSegment(seg, segIdx))
+        .join("-");
+
+      return `${prefix}${formattedCore}${suffix}`;
+    })
+    .join(" ");
+}
+
 export interface MockTestCardProps {
   exam: ExamListItem;
   className?: string;
@@ -79,7 +166,8 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
     if (exam.subject || /^(Math|Mathematics|English|Reasoning|GK|General Studies)\b/i.test(headerTaxonomy)) {
       t = t.replace(/^(Math|Mathematics|English|Reasoning|GK|General Studies)\s*:\s*/i, "");
     }
-    return t.trim() || raw;
+    const stripped = t.trim() || raw;
+    return normalizeAllCapsTitle(stripped);
   }, [exam.title_en, exam.subject, headerTaxonomy]);
 
   const cleanTitleBn = React.useMemo(() => {
