@@ -35,15 +35,6 @@ input:-webkit-autofill:focus {
   transition: background-color 5000s ease-in-out 0s;
 }
 
-/* Hide scrollbars for palette strip but keep scrollability */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
 /* ── Bengali Script Typography & Complex Conjunct (যুক্তাক্ষর) Protection ──── */
 .font-bengali,
 [lang="bn"],
@@ -118,6 +109,17 @@ input:-webkit-autofill:focus {
     animation: none !important;
     transform: none !important;
   }
+}
+
+/* Hide visible scrollbar tracks while keeping mouse-wheel, trackpad & touch scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 

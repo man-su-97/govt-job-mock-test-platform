@@ -237,7 +237,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               }`}
             >
               <HelpCircle className="w-4 h-4 md:w-5 md:h-5" />
-              <span>{activeLang === "bn" ? "উত্তর ও সমাধান দেখুন (Check Answer)" : "Check Answer & Solution"}</span>
+              <span>{activeLang === "bn" ? "উত্তর ও সমাধান দেখুন" : "Check Answer & Solution"}</span>
             </Button>
           ) : (
             /* Detailed Step-by-Step Mathematical Explanation Box */
@@ -248,7 +248,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-xs md:text-sm font-extrabold text-slate-800 flex items-center gap-1">
                   <Lightbulb className="w-4 h-4 text-amber-500" />
-                  <span>{activeLang === "bn" ? "ধাপে ধাপে সমাধান (Step-by-Step Solution):" : "Step-by-Step Solution:"}</span>
+                  <span>{activeLang === "bn" ? "ধাপে ধাপে সমাধান:" : "Step-by-Step Solution:"}</span>
                 </span>
                 {correctOptionKey && (
                   <span className="text-xs font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
@@ -263,7 +263,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   <Loader2 className="w-5 h-5 animate-spin text-indigo-600" />
                   <p className="text-xs font-semibold animate-pulse text-center">
                     {activeLang === "bn"
-                      ? "AI ধাপে ধাপে সমাধান প্রক্রিয়া তৈরি করছে..."
+                      ? "AI ধাপে ধাপে সমাধান তৈরি করছে..."
                       : "Gemini AI is deriving step-by-step mathematical steps..."}
                   </p>
                 </div>
@@ -280,7 +280,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                     text={
                       (aiExplanation && (activeLang === "bn" ? (aiExplanation.explanation_bn || aiExplanation.explanation_en) : (aiExplanation.explanation_en || aiExplanation.explanation_bn))) ||
                       (activeLang === "bn"
-                        ? question.explanation_bn || question.explanation_en || "ধাপে ধাপে সমাধান প্রক্রিয়া উপস্থিত রয়েছে।"
+                        ? question.explanation_bn || question.explanation_en || "ধাপে ধাপে সমাধান দেওয়া আছে।"
                         : question.explanation_en || question.explanation_bn || "Step-by-step solution is available.")
                     }
                   />
@@ -298,7 +298,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                     <Bot className="w-3.5 h-3.5 text-indigo-600" />
                     <span>
                       {activeLang === "bn"
-                        ? "🤖 AI সমাধান ও ব্যাখ্যা দেখুন (AI Step-by-Step)"
+                        ? "🤖 AI সমাধান ও ব্যাখ্যা দেখুন"
                         : "🤖 Generate AI Step-by-Step Solution"}
                     </span>
                   </button>

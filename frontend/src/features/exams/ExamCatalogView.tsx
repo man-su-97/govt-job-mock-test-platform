@@ -27,6 +27,8 @@ import { ExamListItem } from "@/types";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ExamCard } from "@/components/exam/ExamCard";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateSubject } from "@/i18n/translations";
 
 type ExamTab = "ALL" | "FULL_MOCK" | "TOPIC_PRACTICE";
 type AccessFilter = "all" | "free";
@@ -46,7 +48,7 @@ interface CategoryOption {
 }
 
 const MAJOR_SUBJECTS = [
-  { key: "all", label: "All Subjects", labelBn: "সকল বিষয়", icon: Layers },
+  { key: "all", label: "All Subjects", labelBn: "সব বিষয়", icon: Layers },
   { key: "Math", label: "Math", labelBn: "গণিত", icon: Calculator },
   { key: "English", label: "English", labelBn: "ইংরেজি", icon: Languages },
   { key: "Reasoning", label: "Reasoning", labelBn: "রিজনিং", icon: BrainCircuit },
@@ -165,6 +167,7 @@ function getBaseTopicSuggestions(subject: string): string[] {
 }
 
 export const ExamCatalogView: React.FC = () => {
+  const { lang, t, pickLang } = useLanguage();
   const searchParams = useSearchParams();
   const typeParam = searchParams.get("type");
   const categoryParam = searchParams.get("category");
@@ -188,7 +191,7 @@ export const ExamCatalogView: React.FC = () => {
   >({});
   const [isLoading, setIsLoading] = useState(true);
   const [categories, setCategories] = useState<CategoryOption[]>([
-    { slug: "all", label: "All Exams", labelBn: "সকল পরীক্ষা" },
+    { slug: "all", label: "All Exams", labelBn: "সব পরীক্ষা" },
   ]);
 
   // Desktop & Drawer topic search state
@@ -252,7 +255,7 @@ export const ExamCatalogView: React.FC = () => {
         const remoteCats = await apiClient.getCategories();
         if (remoteCats && remoteCats.length > 0) {
           setCategories([
-            { slug: "all", label: "All Exams", labelBn: "সকল পরীক্ষা" },
+            { slug: "all", label: "All Exams", labelBn: "সব পরীক্ষা" },
             ...remoteCats.map((c) => ({
               slug: c.slug,
               label: c.name_en,
@@ -520,8 +523,9 @@ export const ExamCatalogView: React.FC = () => {
 
   const selectedCategoryLabel = useMemo(() => {
     if (selectedCategory === "all") return null;
-    return categories.find((c) => c.slug === selectedCategory)?.label || selectedCategory;
-  }, [categories, selectedCategory]);
+    const cat = categories.find((c) => c.slug === selectedCategory);
+    return cat ? pickLang(cat.label, cat.labelBn) : selectedCategory;
+  }, [categories, selectedCategory, pickLang]);
 
   const openFilterDrawer = () => {
     setDraftFilters({
@@ -565,7 +569,7 @@ export const ExamCatalogView: React.FC = () => {
     if (selectedSubject !== "all") {
       chips.push({
         key: "subject",
-        label: selectedSubject,
+        label: translateSubject(selectedSubject, lang),
         onClear: () => setSelectedSubject("all"),
       });
     }
@@ -579,48 +583,48 @@ export const ExamCatalogView: React.FC = () => {
     if (selectedAccess === "free") {
       chips.push({
         key: "access",
-        label: "Free Only",
+        label: t("catalog.freeOnly"),
         onClear: () => setSelectedAccess("all"),
       });
     }
     return chips;
-  }, [selectedCategory, selectedCategoryLabel, selectedSubject, selectedTopic, selectedAccess]);
+  }, [selectedCategory, selectedCategoryLabel, selectedSubject, selectedTopic, selectedAccess, lang, t]);
 
   const drawerGroups: Array<{
     key: FilterGroupKey;
     label: string;
     hasActive: boolean;
   }> = [
-    { key: "exam", label: "Target Exam", hasActive: draftFilters.category !== "all" },
-    { key: "subject", label: "Subject", hasActive: draftFilters.subject !== "all" },
-    { key: "topic", label: "Chapter / Topic", hasActive: draftFilters.topic !== "all" },
-    { key: "access", label: "Access", hasActive: draftFilters.access !== "all" },
+    { key: "exam", label: t("catalog.targetExam"), hasActive: draftFilters.category !== "all" },
+    { key: "subject", label: t("catalog.subject"), hasActive: draftFilters.subject !== "all" },
+    { key: "topic", label: t("catalog.topic"), hasActive: draftFilters.topic !== "all" },
+    { key: "access", label: t("catalog.access"), hasActive: draftFilters.access !== "all" },
   ];
 
   return (
-    <div className="space-y-4 sm:space-y-5 pb-24 lg:pb-10 pt-4 px-4 sm:px-6 lg:px-8 w-full max-w-3xl lg:max-w-6xl mx-auto">
+    <div className="min-h-screen bg-slate-50/80 space-y-4 sm:space-y-5 pb-24 lg:pb-10 pt-4 px-4 sm:px-6 lg:px-8 w-full max-w-3xl lg:max-w-6xl mx-auto">
       {/* ── Top Header ─────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center space-x-2 min-w-0">
           <Link
             href="/dashboard"
-            className="p-1 -ml-1 text-slate-600 hover:text-slate-900 touch-target shrink-0"
+            className="md:hidden p-1 -ml-1 text-slate-600 hover:text-slate-900 touch-target shrink-0"
             aria-label="Back to dashboard"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div className="min-w-0">
-            <h1 className="text-base md:text-lg font-bold text-slate-900 truncate">
-              Examination Catalog
+            <h1 className={`text-base md:text-lg font-bold text-slate-900 truncate ${lang === "bn" ? "font-bengali" : ""}`}>
+              {t("catalog.title")}
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-500 truncate">
-              Official government examination mocks &amp; topic-wise practice drills
+              {t("catalog.subtitle")}
             </p>
           </div>
         </div>
 
         <span className="hidden lg:inline-flex items-center px-3 py-1 rounded-full bg-slate-100 text-xs font-semibold text-slate-600 shrink-0">
-          {filteredExams.length} {filteredExams.length === 1 ? "test" : "tests"}
+          {filteredExams.length} {filteredExams.length === 1 ? t("catalog.testSingular") : t("catalog.testPlural")}
         </span>
       </div>
 
@@ -635,7 +639,7 @@ export const ExamCatalogView: React.FC = () => {
               : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          All Tests
+          {t("catalog.allTests")}
         </button>
         <button
           type="button"
@@ -647,7 +651,7 @@ export const ExamCatalogView: React.FC = () => {
           }`}
         >
           <BookOpen className="w-3.5 h-3.5 shrink-0" />
-          <span>Full Mocks</span>
+          <span>{t("catalog.fullMocks")}</span>
         </button>
         <button
           type="button"
@@ -659,7 +663,7 @@ export const ExamCatalogView: React.FC = () => {
           }`}
         >
           <Target className="w-3.5 h-3.5 shrink-0" />
-          <span>Practice Drills</span>
+          <span>{t("catalog.practiceDrills")}</span>
         </button>
       </div>
 
@@ -668,9 +672,9 @@ export const ExamCatalogView: React.FC = () => {
         <div className="p-3 sm:p-4 bg-emerald-50 border border-emerald-300 rounded-xl flex items-start gap-2.5 text-xs text-emerald-950">
           <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <span className="font-bold block">Unlimited Free Practice Drills (অনুশীলন)</span>
+            <span className="font-bold block">{t("catalog.practiceBannerTitle")}</span>
             <p className="text-emerald-800 text-[11px] leading-relaxed">
-              Self-paced drills with <strong>no negative marking</strong>, <strong>0 credit deduction</strong>, and <strong>instant step-by-step solutions &amp; hints</strong> after every question.
+              {t("catalog.practiceBannerDesc")}
             </p>
           </div>
         </div>
@@ -689,7 +693,7 @@ export const ExamCatalogView: React.FC = () => {
           }`}
         >
           <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-          <span>Filters</span>
+          <span>{t("catalog.filters")}</span>
           {activeFilterCount > 0 && (
             <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-brand-primary text-white text-[10px] font-black leading-none">
               {activeFilterCount}
@@ -714,7 +718,7 @@ export const ExamCatalogView: React.FC = () => {
 
         {/* Compact Matching Test Count */}
         <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap shrink-0">
-          {filteredExams.length} {filteredExams.length === 1 ? "test" : "tests"}
+          {filteredExams.length} {filteredExams.length === 1 ? t("catalog.testSingular") : t("catalog.testPlural")}
         </span>
       </div>
 
@@ -723,13 +727,13 @@ export const ExamCatalogView: React.FC = () => {
         {/* Desktop Sticky Left Filter Sidebar (lg+) */}
         <aside
           aria-label="Catalog Filters"
-          className="hidden lg:block sticky top-4 bg-white rounded-2xl border border-slate-200 p-4 space-y-5 max-h-[calc(100vh-2rem)] overflow-y-auto"
+          className="hidden lg:block sticky top-20 bg-white rounded-2xl border border-slate-200 p-4 space-y-5 max-h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar overscroll-contain"
         >
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
               <SlidersHorizontal className="w-4 h-4 text-brand-primary" />
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                Filters
+                {t("catalog.filters")}
               </h2>
               {activeFilterCount > 0 && (
                 <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-brand-primary text-white text-[10px] font-black">
@@ -743,7 +747,7 @@ export const ExamCatalogView: React.FC = () => {
                 onClick={handleResetFilters}
                 className="text-[11px] font-semibold text-brand-primary hover:text-brand-primary-dark cursor-pointer"
               >
-                Clear All
+                {t("catalog.clearAll")}
               </button>
             )}
           </div>
@@ -752,13 +756,13 @@ export const ExamCatalogView: React.FC = () => {
           <div className="space-y-2">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Access</span>
+              <span>{t("catalog.access")}</span>
             </h3>
             <div className="grid grid-cols-2 gap-1.5">
               {(
                 [
-                  { key: "all", label: "All", count: getAccessCount("all", appliedFilters) },
-                  { key: "free", label: "Free Only", count: getAccessCount("free", appliedFilters) },
+                  { key: "all", label: t("catalog.all"), count: getAccessCount("all", appliedFilters) },
+                  { key: "free", label: t("catalog.freeOnly"), count: getAccessCount("free", appliedFilters) },
                 ] as const
               ).map((opt) => {
                 const isSelected = selectedAccess === opt.key;
@@ -785,12 +789,14 @@ export const ExamCatalogView: React.FC = () => {
           <div className="space-y-2 border-t border-slate-100 pt-4">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
               <Target className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Target Exam</span>
+              <span>{t("catalog.targetExam")}</span>
             </h3>
-            <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+            <div className="space-y-1 max-h-48 overflow-y-auto no-scrollbar overscroll-contain pr-1">
               {desktopVisibleCategories.map((cat) => {
                 const isSelected = selectedCategory === cat.slug;
                 const count = getCategoryCount(cat.slug, appliedFilters);
+                const catLabel =
+                  cat.slug === "all" ? t("catalog.allExams") : pickLang(cat.label, cat.labelBn);
                 return (
                   <button
                     key={cat.slug}
@@ -802,7 +808,7 @@ export const ExamCatalogView: React.FC = () => {
                         : "text-slate-700 hover:bg-slate-50 font-medium"
                     }`}
                   >
-                    <span className="truncate">{cat.label}</span>
+                    <span className="truncate">{catLabel}</span>
                     <span className="flex items-center gap-1.5 shrink-0">
                       <span className="text-[11px] text-slate-400">{count}</span>
                       {isSelected && <Check className="w-3.5 h-3.5 text-brand-primary" />}
@@ -817,27 +823,32 @@ export const ExamCatalogView: React.FC = () => {
           <div className="space-y-2 border-t border-slate-100 pt-4">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Subject</span>
+              <span>{t("catalog.subject")}</span>
             </h3>
             <div className="space-y-1">
               {MAJOR_SUBJECTS.map((subj) => {
                 const isSelected = selectedSubject.toLowerCase() === subj.key.toLowerCase();
                 const Icon = subj.icon;
                 const count = getSubjectCount(subj.key, appliedFilters);
+                const isZero = subj.key !== "all" && count === 0;
+                const subjLabel = pickLang(subj.label, subj.labelBn);
                 return (
                   <button
                     key={subj.key}
                     type="button"
+                    disabled={isZero}
                     onClick={() => handleDesktopSubjectSelect(subj.key)}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-                      isSelected
-                        ? "bg-indigo-50 text-brand-primary font-bold"
-                        : "text-slate-700 hover:bg-slate-50 font-medium"
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                      isZero
+                        ? "opacity-50 cursor-not-allowed text-slate-400 font-medium"
+                        : isSelected
+                        ? "bg-indigo-50 text-brand-primary font-bold cursor-pointer"
+                        : "text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
                     }`}
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <Icon className={`w-3.5 h-3.5 shrink-0 ${isSelected ? "text-brand-primary" : "text-slate-400"}`} />
-                      <span className="truncate">{subj.label}</span>
+                      <span className="truncate">{subjLabel}</span>
                     </span>
                     <span className="flex items-center gap-1.5 shrink-0">
                       <span className="text-[11px] text-slate-400">{count}</span>
@@ -853,7 +864,7 @@ export const ExamCatalogView: React.FC = () => {
           <div className="space-y-2 border-t border-slate-100 pt-4">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
               <Tag className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Chapter / Topic</span>
+              <span>{t("catalog.topic")}</span>
             </h3>
 
             {/* Quick Topic Search */}
@@ -863,7 +874,7 @@ export const ExamCatalogView: React.FC = () => {
                 type="text"
                 value={desktopTopicSearch}
                 onChange={(e) => setDesktopTopicSearch(e.target.value)}
-                placeholder="Search topics..."
+                placeholder={t("catalog.searchTopics")}
                 className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-brand-primary text-slate-800 placeholder:text-slate-400"
               />
               {desktopTopicSearch && (
@@ -878,7 +889,7 @@ export const ExamCatalogView: React.FC = () => {
               )}
             </div>
 
-            <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+            <div className="space-y-1 max-h-56 overflow-y-auto no-scrollbar overscroll-contain pr-1">
               <button
                 type="button"
                 onClick={() => setSelectedTopic("all")}
@@ -888,7 +899,7 @@ export const ExamCatalogView: React.FC = () => {
                     : "text-slate-700 hover:bg-slate-50 font-medium"
                 }`}
               >
-                <span>All Topics</span>
+                <span>{t("catalog.allTopics")}</span>
                 {selectedTopic === "all" && <Check className="w-3.5 h-3.5 text-brand-primary shrink-0" />}
               </button>
 
@@ -916,7 +927,7 @@ export const ExamCatalogView: React.FC = () => {
               })}
 
               {desktopVisibleTopics.length === 0 && (
-                <p className="text-[11px] text-slate-400 px-2 py-2">No matching topics.</p>
+                <p className="text-[11px] text-slate-400 px-2 py-2">{t("catalog.noMatchingTopics")}</p>
               )}
             </div>
           </div>
@@ -928,7 +939,7 @@ export const ExamCatalogView: React.FC = () => {
           {isAnyFilterActive && (
             <div className="hidden lg:flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-slate-500 mr-1">Active:</span>
+                <span className="text-[11px] font-semibold text-slate-500 mr-1">{t("catalog.active")}</span>
                 {activeChips.map((chip) => (
                   <button
                     key={chip.key}
@@ -946,7 +957,7 @@ export const ExamCatalogView: React.FC = () => {
                 onClick={handleResetFilters}
                 className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 underline cursor-pointer"
               >
-                Reset all
+                {t("catalog.resetAll")}
               </button>
             </div>
           )}
@@ -965,16 +976,14 @@ export const ExamCatalogView: React.FC = () => {
               </div>
               <div>
                 <p className="text-sm font-bold text-slate-800">
-                  {selectedTopic !== "all"
-                    ? `No tests found for topic "${selectedTopic}"`
-                    : "No mock tests found"}
+                  {t("dash.noTestsFound")}
                 </p>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
                   {isAnyFilterActive
-                    ? "Try clearing one or more filters to view matching mock tests and practice drills."
+                    ? t("catalog.emptyWithFilter")
                     : activeTab === "TOPIC_PRACTICE"
-                    ? "No specific topic practice drills in this category yet. You can attempt any test in Practice Mode!"
-                    : "No examinations currently available in this category."}
+                    ? t("catalog.emptyPractice")
+                    : t("catalog.emptyCategory")}
                 </p>
               </div>
 
@@ -987,7 +996,7 @@ export const ExamCatalogView: React.FC = () => {
                     className="text-xs font-bold"
                   >
                     <RotateCcw className="w-3 h-3 mr-1" />
-                    Reset All Filters
+                    {t("catalog.resetAllFilters")}
                   </Button>
                 )}
 
@@ -998,7 +1007,7 @@ export const ExamCatalogView: React.FC = () => {
                     onClick={() => setActiveTab("ALL")}
                     className="text-xs font-bold"
                   >
-                    Show All Mock Tests
+                    {t("dash.showAllTests")}
                   </Button>
                 )}
               </div>
@@ -1029,7 +1038,7 @@ export const ExamCatalogView: React.FC = () => {
           className="lg:hidden fixed inset-0 z-[60] flex flex-col justify-end sm:justify-center sm:items-center"
           role="dialog"
           aria-modal="true"
-          aria-label="Filter Mock Tests"
+          aria-label={t("catalog.filters")}
         >
           {/* Backdrop */}
           <div
@@ -1043,7 +1052,7 @@ export const ExamCatalogView: React.FC = () => {
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-200 shrink-0">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-brand-primary" />
-                <h2 className="text-sm font-bold text-slate-900">Filters</h2>
+                <h2 className="text-sm font-bold text-slate-900">{t("catalog.filters")}</h2>
               </div>
               <button
                 type="button"
@@ -1058,7 +1067,7 @@ export const ExamCatalogView: React.FC = () => {
             {/* Two-Pane Body: 35% Left Category Rail + 65% Right Options Pane */}
             <div className="flex-1 min-h-0 flex overflow-hidden">
               {/* Left Category Sidebar (35%, bg-slate-50) */}
-              <div className="w-[35%] bg-slate-50 border-r border-slate-200 overflow-y-auto">
+              <div className="w-[35%] bg-slate-50 border-r border-slate-200 overflow-y-auto no-scrollbar overscroll-contain">
                 {drawerGroups.map((grp) => {
                   const isActiveGroup = activeDrawerGroup === grp.key;
                   return (
@@ -1082,11 +1091,13 @@ export const ExamCatalogView: React.FC = () => {
               </div>
 
               {/* Right Options Pane (65%, bg-white) */}
-              <div className="w-[65%] bg-white overflow-y-auto p-3 space-y-1.5">
+              <div className="w-[65%] bg-white overflow-y-auto no-scrollbar overscroll-contain p-3 space-y-1.5">
                 {activeDrawerGroup === "exam" &&
                   drawerVisibleCategories.map((cat) => {
                     const isSelected = draftFilters.category === cat.slug;
                     const count = getCategoryCount(cat.slug, draftFilters);
+                    const catLabel =
+                      cat.slug === "all" ? t("catalog.allExams") : pickLang(cat.label, cat.labelBn);
                     return (
                       <button
                         key={cat.slug}
@@ -1100,14 +1111,7 @@ export const ExamCatalogView: React.FC = () => {
                             : "text-slate-700 hover:bg-slate-50 font-medium"
                         }`}
                       >
-                        <div className="min-w-0">
-                          <span className="block truncate">{cat.label}</span>
-                          {cat.labelBn && cat.labelBn !== cat.label && (
-                            <span className="block text-[10px] text-slate-400 font-bengali truncate">
-                              {cat.labelBn}
-                            </span>
-                          )}
-                        </div>
+                        <span className="truncate">{catLabel}</span>
                         <span className="flex items-center gap-2 shrink-0">
                           <span className="text-[11px] text-slate-400">{count}</span>
                           <span
@@ -1130,15 +1134,20 @@ export const ExamCatalogView: React.FC = () => {
                       draftFilters.subject.toLowerCase() === subj.key.toLowerCase();
                     const Icon = subj.icon;
                     const count = getSubjectCount(subj.key, draftFilters);
+                    const isZero = subj.key !== "all" && count === 0;
+                    const subjLabel = pickLang(subj.label, subj.labelBn);
                     return (
                       <button
                         key={subj.key}
                         type="button"
+                        disabled={isZero}
                         onClick={() => handleDrawerSubjectSelect(subj.key)}
-                        className={`w-full min-h-[44px] px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
-                          isSelected
-                            ? "bg-indigo-50 text-brand-primary font-bold"
-                            : "text-slate-700 hover:bg-slate-50 font-medium"
+                        className={`w-full min-h-[44px] px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors ${
+                          isZero
+                            ? "opacity-50 cursor-not-allowed text-slate-400 font-medium"
+                            : isSelected
+                            ? "bg-indigo-50 text-brand-primary font-bold cursor-pointer"
+                            : "text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
                         }`}
                       >
                         <span className="flex items-center gap-2 min-w-0">
@@ -1147,7 +1156,7 @@ export const ExamCatalogView: React.FC = () => {
                               isSelected ? "text-brand-primary" : "text-slate-400"
                             }`}
                           />
-                          <span className="truncate">{subj.label}</span>
+                          <span className="truncate">{subjLabel}</span>
                         </span>
                         <span className="flex items-center gap-2 shrink-0">
                           <span className="text-[11px] text-slate-400">{count}</span>
@@ -1175,7 +1184,7 @@ export const ExamCatalogView: React.FC = () => {
                           type="text"
                           value={drawerTopicSearch}
                           onChange={(e) => setDrawerTopicSearch(e.target.value)}
-                          placeholder="Search chapter or topic..."
+                          placeholder={t("catalog.searchTopicFull")}
                           className="w-full pl-8 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-brand-primary text-slate-800 placeholder:text-slate-400"
                         />
                         {drawerTopicSearch && (
@@ -1202,7 +1211,7 @@ export const ExamCatalogView: React.FC = () => {
                           : "text-slate-700 hover:bg-slate-50 font-medium"
                       }`}
                     >
-                      <span>All Topics (সকল অধ্যায়)</span>
+                      <span>{t("catalog.allTopics")}</span>
                       <span
                         className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                           draftFilters.topic === "all"
@@ -1253,7 +1262,7 @@ export const ExamCatalogView: React.FC = () => {
 
                     {drawerVisibleTopics.length === 0 && (
                       <p className="text-xs text-slate-400 text-center py-6">
-                        No matching chapters or topics found.
+                        {t("catalog.noMatchingTopicsFull")}
                       </p>
                     )}
                   </div>
@@ -1264,12 +1273,12 @@ export const ExamCatalogView: React.FC = () => {
                     [
                       {
                         key: "all",
-                        label: "All Tests (Free & Credit)",
+                        label: t("catalog.allFreeAndCredit"),
                         count: getAccessCount("all", draftFilters),
                       },
                       {
                         key: "free",
-                        label: "Free Tests Only",
+                        label: t("catalog.freeTestsOnly"),
                         count: getAccessCount("free", draftFilters),
                       },
                     ] as const
@@ -1314,14 +1323,17 @@ export const ExamCatalogView: React.FC = () => {
                 onClick={clearDrawerFilters}
                 className="px-4 py-3 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors min-h-[44px] cursor-pointer"
               >
-                Clear All
+                {t("catalog.clearAll")}
               </button>
               <button
                 type="button"
                 onClick={applyDrawerFilters}
                 className="flex-1 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-brand-primary hover:bg-brand-primary-dark shadow-sm transition-colors min-h-[44px] cursor-pointer"
               >
-                Show {stagedExams.length} {stagedExams.length === 1 ? "Test" : "Tests"}
+                {t("catalog.show")} {stagedExams.length}{" "}
+                {stagedExams.length === 1
+                  ? t("catalog.testLabelSingular")
+                  : t("catalog.testLabelPlural")}
               </button>
             </div>
           </div>

@@ -88,6 +88,7 @@ const { QuestionPreviewTable } = require(path.resolve(__dirname, "../../src/comp
 const { TargetExaminationsSection } = require(path.resolve(__dirname, "../../src/components/dashboard/TargetExaminationsSection.tsx"));
 const { MockTestCard } = require(path.resolve(__dirname, "../../src/components/exam/ExamCard.tsx"));
 const { Navbar } = require(path.resolve(__dirname, "../../src/components/Navbar.tsx"));
+const { LanguageProvider } = require(path.resolve(__dirname, "../../src/context/LanguageContext.tsx"));
 
 describe("ParikshaGrid E2E Suite", () => {
   // ── Track 1: Public & Razorpay Compliance ────────────────────────────────────
@@ -131,16 +132,21 @@ describe("ParikshaGrid E2E Suite", () => {
       }
     });
 
-    it("1.4 Global Footer renders ParikshaGrid bilingual branding, email, and 4 legal links", () => {
-      const html = renderToStaticMarkup(React.createElement(Footer));
+    it("1.4 Global Footer renders single-language branding in EN and BN, email, and 4 legal links", () => {
+      const enHtml = renderToStaticMarkup(React.createElement(Footer));
 
-      assert.ok(html.includes("ParikshaGrid"), "Footer missing ParikshaGrid branding");
-      assert.ok(html.includes("পরীক্ষাগ্রিড"), "Footer missing Bengali branding");
-      assert.ok(html.includes("support@parikshagrid.in"), "Footer missing support email");
-      assert.ok(html.includes('href="/terms"'), "Footer missing Terms link");
-      assert.ok(html.includes('href="/privacy-policy"'), "Footer missing Privacy link");
-      assert.ok(html.includes('href="/refund-policy"'), "Footer missing Refund link");
-      assert.ok(html.includes('href="/contact"'), "Footer missing Contact link");
+      assert.ok(enHtml.includes("ParikshaGrid"), "Footer missing ParikshaGrid branding in EN");
+      assert.strictEqual(enHtml.includes("পরীক্ষাগ্রিড"), false, "EN Footer should not render Bengali branding side-by-side");
+      assert.ok(enHtml.includes("support@parikshagrid.in"), "Footer missing support email");
+      assert.ok(enHtml.includes('href="/terms"'), "Footer missing Terms link");
+      assert.ok(enHtml.includes('href="/privacy-policy"'), "Footer missing Privacy link");
+      assert.ok(enHtml.includes('href="/refund-policy"'), "Footer missing Refund link");
+      assert.ok(enHtml.includes('href="/contact"'), "Footer missing Contact link");
+
+      const bnHtml = renderToStaticMarkup(
+        React.createElement(LanguageProvider, { initialLang: "bn" }, React.createElement(Footer))
+      );
+      assert.ok(bnHtml.includes("পরীক্ষাগ্রিড"), "Footer missing Bengali branding in BN");
     });
   });
 
@@ -346,7 +352,8 @@ describe("ParikshaGrid E2E Suite", () => {
       );
 
       assert.ok(html.includes("Start Official Mock Test"), "Primary CTA should read Start Official Mock Test");
-      assert.ok(html.includes("Switch to Practice Mode (অনুশীলন)"), "Secondary switch to practice link missing");
+      assert.ok(html.includes("Switch to Practice Mode"), "Secondary switch to practice link missing");
+      assert.strictEqual(html.includes("(অনুশীলন)"), false, "Should not mix parenthetical Bengali in EN mode");
     });
 
     it("4.2 QuestionPreviewTable renders amber Review badge for flagged questions and supports Needs Review filter", () => {
@@ -605,14 +612,16 @@ describe("ParikshaGrid E2E Suite", () => {
       assert.ok(html.includes("border-slate-200"), "Card should have slate-200 border");
       assert.ok(html.includes("text-slate-900"), "Title should use high-contrast text-slate-900");
       assert.ok(html.includes("FREE"), "Free status badge missing");
-      assert.ok(html.includes("Full Mock"), "Level badge missing");
+      assert.ok(html.includes(">Mock<") && !html.includes(">Full Mock<"), "Level badge should render shortened Mock label");
       assert.ok(html.includes("Questions"), "Questions stat missing");
       assert.ok(html.includes("Mins"), "Minutes stat missing");
       assert.ok(html.includes("Marks"), "Marks stat missing");
       assert.ok(html.includes("-0.25 Neg"), "Negative marking stat missing");
       assert.ok(html.includes("Target:"), "Target exam suitability missing");
       assert.ok(html.includes("bg-[#4F46E5]"), "CTA button should use solid Indigo #4F46E5");
-      assert.ok(html.includes("Attempt Mock Test (পরীক্ষা)"), "CTA button copy missing");
+      assert.ok(html.includes("Attempt Mock Test"), "CTA button copy missing");
+      assert.strictEqual(html.includes("(পরীক্ষা)"), false, "Should not render parenthetical Bengali CTA in EN mode");
+      assert.strictEqual(html.includes("ডব্লিউবিপিএসসি"), false, "Should not render simultaneous Bengali subtitle in EN mode");
     });
 
     it("6.3 LiveTestsView renders Scheduled Live Windows • IST hero label", () => {
@@ -638,8 +647,17 @@ describe("ParikshaGrid E2E Suite", () => {
         "utf-8"
       );
       assert.ok(
-        authLayoutSource.includes("← Back to Home") && authLayoutSource.includes("← হোমে ফিরে যান"),
-        "AuthLayout should switch dynamically between ← Back to Home and ← হোমে ফিরে যান"
+        authLayoutSource.includes("LanguageToggle") && authLayoutSource.includes("auth.backHome"),
+        "AuthLayout should render LanguageToggle and t('auth.backHome')"
+      );
+
+      const translationsSource = fs.readFileSync(
+        path.resolve(__dirname, "../../src/i18n/translations.ts"),
+        "utf-8"
+      );
+      assert.ok(
+        translationsSource.includes("← Back to Home") && translationsSource.includes("← হোমে ফিরুন"),
+        "Translations should include both ← Back to Home and ← হোমে ফিরুন"
       );
 
       const signupSource = fs.readFileSync(
@@ -647,13 +665,12 @@ describe("ParikshaGrid E2E Suite", () => {
         "utf-8"
       );
       assert.ok(
-        signupSource.includes("25 Free Mock Tests"),
+        signupSource.includes("auth.included25") || signupSource.includes("25 Free Mock Tests"),
         "Signup page should display 25 Free Mock Tests"
       );
       assert.ok(
-        signupSource.includes("Claim 25 Free Mock Tests & Sign Up") ||
-        signupSource.includes("Claim 25 Free Mock Tests &amp; Sign Up"),
-        "Signup page submit button should display Claim 25 Free Mock Tests & Sign Up"
+        signupSource.includes("auth.claim25SignUp"),
+        "Signup page submit button should use auth.claim25SignUp translation key"
       );
     });
 
@@ -716,17 +733,50 @@ describe("ParikshaGrid E2E Suite", () => {
       );
     });
 
-    it("6.7 Navbar renders desktop top navigation bar with brand, nav links, and guest CTAs", () => {
+    it("6.7 Navbar renders desktop top navigation bar with segmented EN|BN toggle, nav links, and guest CTAs", () => {
       const html = renderToStaticMarkup(React.createElement(Navbar));
       assert.ok(html.includes("hidden md:flex"), "Navbar should use hidden md:flex");
-      assert.ok(html.includes("ParikshaGrid"), "Navbar missing ParikshaGrid brand");
-      assert.ok(html.includes("পরীক্ষাগ্রিড"), "Navbar missing Bengali brand");
+      assert.ok(html.includes("ParikshaGrid"), "Navbar missing ParikshaGrid brand in EN");
+      assert.ok(html.includes('data-testid="language-toggle"'), "Navbar missing segmented EN | বাংলা toggle");
       assert.ok(html.includes('href="/"'), "Navbar missing Home link");
       assert.ok(html.includes('href="/exams"'), "Navbar missing Mock Tests link");
       assert.ok(html.includes('href="/live-tests"'), "Navbar missing Live Tests link");
       assert.ok(html.includes('href="/profile"'), "Navbar missing Profile link");
       assert.ok(html.includes("Sign In"), "Navbar missing guest Sign In CTA");
       assert.ok(html.includes("Get 25 Free Tests"), "Navbar missing Get 25 Free Tests CTA");
+
+      const bnHtml = renderToStaticMarkup(
+        React.createElement(LanguageProvider, { initialLang: "bn" }, React.createElement(Navbar))
+      );
+      assert.ok(bnHtml.includes("পরীক্ষাগ্রিড"), "Navbar missing Bengali brand in BN");
+      assert.ok(bnHtml.includes("মক টেস্ট"), "Navbar missing Bengali Mock Tests link in BN");
+    });
+
+    it("6.8 LanguageProvider renders MockTestCard strictly in Bengali without English CTA when lang=bn", () => {
+      const mockExam = {
+        id: "exam-bn-1",
+        title_en: "Compound Interest Mock Test",
+        title_bn: "চক্রবৃদ্ধি সুদ মক টেস্ট",
+        exam_type: "FULL_MOCK",
+        subject: "Math",
+        chapter: "Compound Interest",
+        question_count: 20,
+        duration_minutes: 20,
+        total_marks: 20,
+        negative_marks_per_question: 0.25,
+        is_free: true,
+      };
+      const bnHtml = renderToStaticMarkup(
+        React.createElement(
+          LanguageProvider,
+          { initialLang: "bn" },
+          React.createElement(MockTestCard, { exam: mockExam })
+        )
+      );
+      assert.ok(bnHtml.includes("চক্রবৃদ্ধি সুদ মক টেস্ট"), "BN mode should show Bengali exam title");
+      assert.ok(bnHtml.includes("গণিত"), "BN mode should show Bengali subject label");
+      assert.ok(bnHtml.includes("মক টেস্ট শুরু করুন"), "BN mode should show Bengali CTA");
+      assert.strictEqual(bnHtml.includes("Attempt Mock Test"), false, "BN mode must not show English CTA");
     });
   });
 });

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
-import { useExamStore } from "@/stores/exam-store";
+import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "@/components/ui/Toast";
 
 function SignupForm() {
@@ -25,8 +25,7 @@ function SignupForm() {
   const redirectUrl = searchParams.get("redirect") || "/dashboard";
   const reason = searchParams.get("reason");
 
-  const language = useExamStore((state) => state.language);
-  const setStoreLanguage = useExamStore((state) => state.setLanguage);
+  const { lang: language, setLang: setGlobalLang, t } = useLanguage();
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -69,7 +68,7 @@ function SignupForm() {
 
     try {
       await apiClient.signup(email, password, normalizedPhone, fullName, lang);
-      setStoreLanguage(lang);
+      setGlobalLang(lang);
       toast.success("Account created successfully! 25 free tests credited.");
       router.push(redirectUrl);
     } catch (err: any) {
@@ -89,7 +88,7 @@ function SignupForm() {
         <div className="flex justify-center">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200 shadow-2xs">
             <span>🎁</span>
-            <span>25 Free Mock Tests Included</span>
+            <span>{t("auth.included25")}</span>
           </div>
         </div>
 
@@ -99,12 +98,10 @@ function SignupForm() {
             <BookOpen className="w-6 h-6" />
           </div>
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-            {language === "bn" ? "অ্যাসপির্যান্ট অ্যাকাউন্ট তৈরি করুন" : "Create Aspirant Account"}
+            {t("auth.createAccountTitle")}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 font-normal leading-relaxed">
-            {language === "bn"
-              ? "২৫টি ফ্রি মক টেস্ট পেতে, টেস্ট দিতে এবং র‍্যাঙ্ক দেখতে সাইন আপ করুন"
-              : "Sign up to get 25 Free Mock Tests, attempt tests & view rank"}
+            {t("auth.createAccountSubtitle")}
           </p>
         </div>
 
@@ -113,18 +110,10 @@ function SignupForm() {
           <div className="p-3 bg-gradient-to-r from-amber-500 to-amber-600 text-white rounded-xl shadow-soft space-y-1 text-left border border-amber-400">
             <div className="flex items-center gap-1.5 font-bold text-xs">
               <Sparkles className="w-4 h-4 text-amber-200 shrink-0" />
-              <span>Free Account Required</span>
+              <span>{t("auth.freeAccountReq")}</span>
             </div>
             <p className="text-[11px] text-amber-100 leading-snug">
-              {language === "bn" ? (
-                <>
-                  <strong>২৫টি ফ্রি মক টেস্ট</strong> পেতে, নিজের পারফরম্যান্স নোটবুকে সেভ করতে এবং বেঙ্গল র‍্যাঙ্ক দেখতে এখনই সাইন আপ করুন!
-                </>
-              ) : (
-                <>
-                  Sign up now to get <strong>25 Free Mock Tests</strong>, save test performance to your notebook, and see your Bengal Rank!
-                </>
-              )}
+              {t("auth.guestLimitMsg")}
             </p>
           </div>
         )}
@@ -141,7 +130,7 @@ function SignupForm() {
         <form onSubmit={handleSignup} className="space-y-3.5">
           {/* Full Name */}
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700 block">Full Name</label>
+            <label className="text-xs font-semibold text-slate-700 block">{t("auth.fullName")}</label>
             <div className="relative rounded-xl border border-slate-200 bg-white transition-all focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/15">
               <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -158,7 +147,7 @@ function SignupForm() {
 
           {/* Email Address */}
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700 block">Email Address</label>
+            <label className="text-xs font-semibold text-slate-700 block">{t("auth.emailLabel")}</label>
             <div className="relative rounded-xl border border-slate-200 bg-white transition-all focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/15">
               <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -177,9 +166,9 @@ function SignupForm() {
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-slate-700 block">
-                Phone Number <span className="text-rose-500">*</span>
+                {t("auth.phone")} <span className="text-rose-500">*</span>
               </label>
-              <span className="text-[11px] text-slate-400">10 Digits</span>
+              <span className="text-[11px] text-slate-400">{t("auth.digits10")}</span>
             </div>
             <div className="relative rounded-xl border border-slate-200 bg-white transition-all focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/15">
               <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -190,7 +179,7 @@ function SignupForm() {
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm bg-transparent rounded-xl focus:outline-none text-slate-800 placeholder-slate-400"
-                placeholder="10-digit mobile (e.g. 9876543210)"
+                placeholder="9876543210"
                 maxLength={13}
               />
             </div>
@@ -199,8 +188,8 @@ function SignupForm() {
           {/* Password with Show/Hide Eye Toggle */}
           <div className="space-y-1">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-700 block">Password</label>
-              <span className="text-[11px] text-slate-400">Minimum 6 characters</span>
+              <label className="text-xs font-semibold text-slate-700 block">{t("auth.passwordLabel")}</label>
+              <span className="text-[11px] text-slate-400">{t("auth.min6Chars")}</span>
             </div>
             <div className="relative rounded-xl border border-slate-200 bg-white transition-all focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/15">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -226,12 +215,12 @@ function SignupForm() {
 
           {/* Preferred Language Selection */}
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700 block">Preferred Language</label>
+            <label className="text-xs font-semibold text-slate-700 block">{t("auth.preferredLang")}</label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setLang("en")}
-                className={`py-2 text-xs font-semibold rounded-xl border transition-all ${
+                className={`py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                   lang === "en"
                     ? "border-brand-primary bg-brand-primary/10 text-brand-primary ring-1 ring-brand-primary/20"
                     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -242,13 +231,13 @@ function SignupForm() {
               <button
                 type="button"
                 onClick={() => setLang("bn")}
-                className={`py-2 text-xs font-semibold rounded-xl border font-bengali transition-all ${
+                className={`py-2 text-xs font-semibold rounded-xl border font-bengali transition-all cursor-pointer ${
                   lang === "bn"
                     ? "border-brand-primary bg-brand-primary/10 text-brand-primary ring-1 ring-brand-primary/20"
                     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >
-                বাংলা (Bengali)
+                বাংলা
               </button>
             </div>
           </div>
@@ -260,24 +249,24 @@ function SignupForm() {
             className="w-full text-xs sm:text-sm font-bold min-h-[44px] rounded-xl shadow-sm bg-brand-primary hover:bg-brand-primary-dark cursor-pointer"
             isLoading={isLoading}
           >
-            {language === "bn" ? "২৫টি ফ্রি মক টেস্ট পান & সাইন আপ করুন" : "Claim 25 Free Mock Tests & Sign Up"}
+            {t("auth.claim25SignUp")}
           </Button>
 
           {/* Compliance Consent Line */}
           <p className="text-[11px] text-slate-500 text-center leading-relaxed pt-0.5">
-            By signing up, you agree to our{" "}
+            {t("auth.agreePrefix")}{" "}
             <Link
               href="/terms"
               className="text-brand-primary hover:text-indigo-700 hover:underline font-medium"
             >
-              Terms &amp; Conditions
+              {t("auth.terms")}
             </Link>{" "}
-            and{" "}
+            {t("auth.and")}{" "}
             <Link
               href="/privacy-policy"
               className="text-brand-primary hover:text-indigo-700 hover:underline font-medium"
             >
-              Privacy Policy
+              {t("auth.privacy")}
             </Link>
             .
           </p>
@@ -285,12 +274,12 @@ function SignupForm() {
 
         {/* Existing Account / Sign In Link */}
         <div className="text-center text-xs text-slate-500 pt-3 border-t border-slate-100">
-          Already have an account?{" "}
+          {t("auth.alreadyHaveAccount")}{" "}
           <Link
             href={`/login?redirect=${encodeURIComponent(redirectUrl)}`}
             className="text-brand-primary hover:text-indigo-700 font-semibold hover:underline"
           >
-            Sign In
+            {t("nav.signIn")}
           </Link>
         </div>
       </div>

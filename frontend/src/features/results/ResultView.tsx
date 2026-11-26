@@ -341,7 +341,7 @@ export const ResultView: React.FC<ResultViewProps> = ({ result, isGuest = false 
               {isExpanded && (q.explanation_en || q.explanation_bn) && (
                 <div className="mt-3 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1.5 animate-in fade-in duration-150">
                   <span className="font-bold text-slate-800 block">
-                    {lang === "bn" ? "ধাপে ধাপে সমাধান (Step-by-Step Explanation):" : "Step-by-Step Explanation:"}
+                    {lang === "bn" ? "ধাপে ধাপে সমাধান:" : "Step-by-Step Explanation:"}
                   </span>
                   <div className="text-slate-700 whitespace-pre-line leading-relaxed font-medium">
                     <FormattedQuestionText

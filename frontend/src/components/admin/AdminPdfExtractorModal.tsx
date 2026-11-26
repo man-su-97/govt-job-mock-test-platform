@@ -374,7 +374,7 @@ export function AdminPdfExtractorModal({
                           type="text"
                           value={newExamTitleBn}
                           onChange={(e) => setNewExamTitleBn(e.target.value)}
-                          placeholder="e.g. ডাব্লিউবিপিএসসি ক্লার্কশিপ ২০২৪ শিফট ১ মক"
+                          placeholder="e.g. ডব্লিউবিপিএসসি ক্লার্কশিপ ২০২৪ শিফট ১ মক"
                           className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-lg focus:ring-1 focus:ring-indigo-500 font-medium font-bengali"
                         />
                       </div>

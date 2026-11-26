@@ -26,6 +26,7 @@ import {
 import { apiClient } from "@/lib/api-client";
 import { ExamListItem } from "@/types";
 import { siteConfig } from "@/config/site";
+import { useLanguage } from "@/context/LanguageContext";
 
 // Converts any ISO timestamp or Date object into a standard YYYY-MM-DD string in Asia/Kolkata timezone
 export function getKolkataDateString(dateInput?: string | Date | null): string {
@@ -80,6 +81,7 @@ function useLiveCountdown(targetDateStr?: string | null) {
 
 // Subcomponent for countdown display
 function UpcomingCountdownCard({ exam }: { exam: ExamListItem }) {
+  const { lang, pickLang } = useLanguage();
   const countdown = useLiveCountdown(exam.scheduled_start_at);
 
   const formattedStartTime = exam.scheduled_start_at
@@ -108,16 +110,15 @@ function UpcomingCountdownCard({ exam }: { exam: ExamListItem }) {
         </span>
       </div>
 
-      {/* Title & Bengali */}
+      {/* Title (Single Language) */}
       <div className="space-y-1">
-        <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
-          {exam.title_en}
+        <h3
+          className={`text-base sm:text-lg font-bold text-slate-900 leading-snug ${
+            lang === "bn" ? "font-bengali" : ""
+          }`}
+        >
+          {pickLang(exam.title_en, exam.title_bn)}
         </h3>
-        {exam.title_bn && (
-          <p className="text-xs sm:text-sm font-bengali text-slate-500">
-            {exam.title_bn}
-          </p>
-        )}
       </div>
 
       {/* Start Date & Time banner */}
@@ -503,6 +504,7 @@ export interface LiveTestsViewProps {
 }
 
 export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) => {
+  const { lang, pickLang } = useLanguage();
   const [exams, setExams] = useState<ExamListItem[]>(initialExams || []);
   const [isLoading, setIsLoading] = useState(!initialExams);
   const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
@@ -671,8 +673,9 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
                   </div>
 
                   <div className="space-y-1">
-                    <h4 className="text-lg font-extrabold text-slate-900 leading-snug">{exam.title_en}</h4>
-                    {exam.title_bn && <p className="text-xs font-bengali text-slate-500">{exam.title_bn}</p>}
+                    <h4 className={`text-lg font-extrabold text-slate-900 leading-snug ${lang === "bn" ? "font-bengali" : ""}`}>
+                      {pickLang(exam.title_en, exam.title_bn)}
+                    </h4>
                   </div>
 
                   {exam.syllabus_notes && (
@@ -710,7 +713,9 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
                     <div key={exam.id} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors">
                       <div className="min-w-0 space-y-0.5">
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Concluded Live Event</span>
-                        <h4 className="font-bold text-slate-900 text-sm truncate">{exam.title_en}</h4>
+                        <h4 className={`font-bold text-slate-900 text-sm truncate ${lang === "bn" ? "font-bengali" : ""}`}>
+                          {pickLang(exam.title_en, exam.title_bn)}
+                        </h4>
                         <p className="text-[11px] text-slate-400">{exam.question_count} Questions • {exam.duration_minutes} Mins</p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -782,14 +787,9 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
                 </div>
 
                 <div className="space-y-1">
-                  <h3 className="text-lg font-extrabold text-slate-900 leading-snug">
-                    {exam.title_en}
+                  <h3 className={`text-lg font-extrabold text-slate-900 leading-snug ${lang === "bn" ? "font-bengali" : ""}`}>
+                    {pickLang(exam.title_en, exam.title_bn)}
                   </h3>
-                  {exam.title_bn && (
-                    <p className="text-xs font-bengali text-slate-500">
-                      {exam.title_bn}
-                    </p>
-                  )}
                 </div>
 
                 {exam.syllabus_notes && (

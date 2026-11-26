@@ -9,6 +9,7 @@ import {
   Award,
   BookOpen,
 } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
 
 export interface TargetExaminationsSectionProps {
   className?: string;
@@ -20,30 +21,35 @@ export const EXAM_CATEGORIES = [
   {
     id: "wbpsc-clerkship",
     label: "WBPSC Clerkship",
+    labelBn: "WBPSC ক্লার্কশিপ",
     icon: Briefcase,
     badgeBg: "bg-amber-100 text-amber-800 border-amber-200",
   },
   {
     id: "wbcs",
     label: "WBCS Prelims",
+    labelBn: "WBCS প্রিলিমস",
     icon: Target,
     badgeBg: "bg-emerald-100 text-emerald-800 border-emerald-200",
   },
   {
     id: "wb-police",
     label: "WB Police",
+    labelBn: "WB পুলিশ",
     icon: ShieldCheck,
     badgeBg: "bg-blue-100 text-blue-800 border-blue-200",
   },
   {
     id: "ssc-preliminary",
     label: "SSC Preliminary",
+    labelBn: "SSC প্রিলিমিনারি",
     icon: Award,
     badgeBg: "bg-purple-100 text-purple-800 border-purple-200",
   },
   {
     id: "wbpsc-misc",
     label: "WBPSC Miscellaneous",
+    labelBn: "WBPSC মিসলেনিয়াস",
     icon: BookOpen,
     badgeBg: "bg-indigo-100 text-indigo-800 border-indigo-200",
   },
@@ -54,6 +60,7 @@ export const TargetExaminationsSection: React.FC<TargetExaminationsSectionProps>
   selectedTarget = "All",
   onSelectTarget,
 }) => {
+  const { pickLang } = useLanguage();
   const renderPill = (
     cat: (typeof EXAM_CATEGORIES)[0],
     keySuffix: string,
@@ -61,6 +68,7 @@ export const TargetExaminationsSection: React.FC<TargetExaminationsSectionProps>
   ) => {
     const Icon = cat.icon;
     const isSelected = selectedTarget === cat.label || selectedTarget === cat.id;
+    const displayLabel = pickLang(cat.label, cat.labelBn);
 
     const content = (
       <>
@@ -70,7 +78,7 @@ export const TargetExaminationsSection: React.FC<TargetExaminationsSectionProps>
           <Icon className="w-3.5 h-3.5" />
         </div>
         <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-slate-900 whitespace-nowrap">
-          {cat.label}
+          {displayLabel}
         </span>
       </>
     );

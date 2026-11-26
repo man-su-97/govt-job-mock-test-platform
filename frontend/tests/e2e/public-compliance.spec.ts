@@ -54,9 +54,8 @@ test.describe("Public & Razorpay Compliance Smoke Tests", () => {
     const footer = page.locator("footer");
     await expect(footer).toBeVisible();
 
-    // Branding
+    // Branding (single-language in default EN mode; switchable to বাংলা via toggle)
     await expect(footer).toContainText("ParikshaGrid");
-    await expect(footer).toContainText("পরীক্ষাগ্রিড");
     await expect(footer).toContainText("support@parikshagrid.in");
 
     // Working legal links in footer

@@ -44,6 +44,7 @@ import {
 import { apiClient } from "@/lib/api-client";
 import { siteConfig } from "@/config/site";
 import { toast } from "@/components/ui/Toast";
+import { useLanguage } from "@/context/LanguageContext";
 import {
   AdvancedStudentAnalytics,
   LeaderboardResponse,
@@ -71,6 +72,7 @@ interface WalletData {
 
 export const StudentProfileView: React.FC = () => {
   const router = useRouter();
+  const { lang, setLang, t, pickLang } = useLanguage();
   const [isLoading, setIsLoading] = useState(true);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -196,6 +198,7 @@ export const StudentProfileView: React.FC = () => {
       });
 
       setUserProfile((prev) => (prev ? { ...prev, ...updated } : updated));
+      setLang(editLanguage);
 
       if (typeof window !== "undefined") {
         localStorage.setItem("parikshagrid_target_exam", editTargetExam);
@@ -991,11 +994,8 @@ export const StudentProfileView: React.FC = () => {
                             </div>
                             <div>
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-bold text-slate-900">
-                                  {subj.name}
-                                </span>
-                                <span className="text-[10px] font-semibold text-slate-400 hidden sm:inline">
-                                  • {subj.bengaliName}
+                                <span className={`text-sm font-bold text-slate-900 ${lang === "bn" ? "font-bengali" : ""}`}>
+                                  {pickLang(subj.name, subj.bengaliName)}
                                 </span>
                               </div>
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
@@ -1538,14 +1538,9 @@ export const StudentProfileView: React.FC = () => {
                           </span>
                         </div>
 
-                        <h3 className="font-bold text-slate-900 text-base leading-snug">
-                          {item.exam_title_en}
+                        <h3 className={`font-bold text-slate-900 text-base leading-snug ${lang === "bn" ? "font-bengali" : ""}`}>
+                          {pickLang(item.exam_title_en, item.exam_title_bn)}
                         </h3>
-                        {item.exam_title_bn && (
-                          <p className="text-xs font-bengali text-slate-500">
-                            {item.exam_title_bn}
-                          </p>
-                        )}
                       </div>
 
                       <div className="flex items-center justify-between md:justify-end gap-4 shrink-0 pt-2 md:pt-0 border-t md:border-0 border-slate-100">
@@ -1739,7 +1734,7 @@ export const StudentProfileView: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Preferred Language / ভাষা
+                  {t("auth.preferredLang")}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -1762,7 +1757,7 @@ export const StudentProfileView: React.FC = () => {
                         : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
-                    বাংলা (Bengali)
+                    বাংলা
                   </button>
                 </div>
               </div>

@@ -14,6 +14,7 @@ import {
   Award,
 } from "lucide-react";
 import { PublicHeader } from "@/components/layout/PublicHeader";
+import { LocalizedText } from "@/components/ui/LocalizedText";
 import { siteConfig } from "@/config/site";
 
 export const metadata: Metadata = {
@@ -28,6 +29,7 @@ export default function PricingPage() {
       id: "free",
       name: siteConfig.pricing.free.name,
       subtitle: siteConfig.pricing.free.subtitle,
+      subtitleBn: siteConfig.pricing.free.subtitleBn,
       price: siteConfig.pricing.free.priceFormatted,
       currency: "INR (₹)",
       period: siteConfig.pricing.free.period,
@@ -56,6 +58,7 @@ export default function PricingPage() {
       id: "monthly",
       name: siteConfig.pricing.monthly.name,
       subtitle: siteConfig.pricing.monthly.subtitle,
+      subtitleBn: siteConfig.pricing.monthly.subtitleBn,
       price: siteConfig.pricing.monthly.priceFormatted,
       currency: "INR (₹)",
       period: siteConfig.pricing.monthly.period,
@@ -83,6 +86,7 @@ export default function PricingPage() {
       id: "annual",
       name: siteConfig.pricing.annual.name,
       subtitle: siteConfig.pricing.annual.subtitle,
+      subtitleBn: siteConfig.pricing.annual.subtitleBn,
       price: siteConfig.pricing.annual.priceFormatted,
       currency: "INR (₹)",
       period: siteConfig.pricing.annual.period,
@@ -183,7 +187,7 @@ export default function PricingPage() {
                       {plan.name}
                     </h2>
                     <p className="text-xs text-slate-500 font-bengali mt-0.5">
-                      {plan.subtitle}
+                      <LocalizedText en={plan.subtitle} bn={plan.subtitleBn} />
                     </p>
                   </div>
 

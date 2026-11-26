@@ -12,9 +12,11 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { siteConfig } from "@/config/site";
+import { useLanguage } from "@/context/LanguageContext";
 
 function FooterContent() {
   const pathname = usePathname();
+  const { lang, t } = useLanguage();
 
   // Hide footer completely during active exam test-taking simulation
   // (e.g. /exam/[id], but allow it on the /exam/[id]/result screen)
@@ -36,33 +38,32 @@ function FooterContent() {
               <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-primary to-indigo-600 flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform shrink-0">
                 <BookOpen className="w-5 h-5" />
               </div>
-              <div className="flex flex-col min-w-0">
-                <span className="font-bold text-white text-base leading-tight tracking-tight">
-                  {siteConfig.name}
-                </span>
-                <span className="text-[11px] text-indigo-200 font-bengali leading-none">
-                  {siteConfig.nameBn}
-                </span>
-              </div>
+              <span
+                className={`font-bold text-white text-base leading-tight tracking-tight ${
+                  lang === "bn" ? "font-bengali" : ""
+                }`}
+              >
+                {t("brand.name")}
+              </span>
             </Link>
 
             <p className="text-xs text-slate-200 leading-relaxed">
-              Bilingual Bengali &amp; English mock tests and PYQ analytics for WBPSC, WB Police, and WBCS aspirants.
+              {t("footer.mission")}
             </p>
 
             <div className="p-3 rounded-xl bg-slate-800/90 border border-slate-700/80 text-[11px] text-slate-200 leading-relaxed">
               <span className="font-semibold text-white mb-1 flex items-center gap-1.5">
                 <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>Notice &amp; Disclaimer</span>
+                <span>{t("footer.disclaimerHeading")}</span>
               </span>
-              <span className="text-slate-200">{siteConfig.disclaimer}</span>
+              <span className="text-slate-200">{t("footer.disclaimer")}</span>
             </div>
           </div>
 
           {/* Column 2 — Quick Links & Series */}
           <div className="min-w-0 space-y-2.5 sm:space-y-4">
             <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-              Quick Links
+              {t("footer.quickLinks")}
             </h3>
             <ul className="space-y-2 sm:space-y-2.5 text-xs text-slate-200">
               <li>
@@ -71,7 +72,7 @@ function FooterContent() {
                   className="hover:text-white transition-colors flex items-center gap-1.5 group"
                 >
                   <ChevronRight className="w-3 h-3 text-slate-400 group-hover:text-indigo-300 transition-colors shrink-0" />
-                  <span>Student Dashboard</span>
+                  <span>{t("footer.dashboard")}</span>
                 </Link>
               </li>
               <li>
@@ -80,7 +81,7 @@ function FooterContent() {
                   className="hover:text-white transition-colors flex items-center gap-1.5 group"
                 >
                   <ChevronRight className="w-3 h-3 text-slate-400 group-hover:text-indigo-300 transition-colors shrink-0" />
-                  <span>Mock Exam Catalog</span>
+                  <span>{t("footer.catalog")}</span>
                 </Link>
               </li>
               <li>
@@ -89,7 +90,7 @@ function FooterContent() {
                   className="hover:text-white transition-colors flex items-center gap-1.5 group"
                 >
                   <ChevronRight className="w-3 h-3 text-slate-400 group-hover:text-indigo-300 transition-colors shrink-0" />
-                  <span>Pricing &amp; Plans</span>
+                  <span>{t("footer.pricing")}</span>
                 </Link>
               </li>
               <li>
@@ -98,15 +99,15 @@ function FooterContent() {
                   className="hover:text-white transition-colors flex items-center gap-1.5 group"
                 >
                   <ChevronRight className="w-3 h-3 text-slate-400 group-hover:text-indigo-300 transition-colors shrink-0" />
-                  <span>All-Bengal Leaderboard</span>
+                  <span>{t("footer.leaderboard")}</span>
                 </Link>
               </li>
               <li className="pt-1">
                 <span className="text-[11px] text-slate-300 font-semibold uppercase tracking-wider block">
-                  Exams Covered:
+                  {t("footer.examsCovered")}
                 </span>
                 <span className="text-[11px] text-slate-200 block mt-0.5 leading-relaxed">
-                  WBCS (Exe.) · WB Police SI &amp; Constable · WBPSC Clerkship &amp; Misc · Food SI
+                  {t("footer.examsList")}
                 </span>
               </li>
             </ul>
@@ -115,7 +116,7 @@ function FooterContent() {
           {/* Column 3 — Legal & Compliance */}
           <div className="min-w-0 space-y-2.5 sm:space-y-4">
             <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-              Legal &amp; Compliance
+              {t("footer.legal")}
             </h3>
             <ul className="space-y-2 sm:space-y-2.5 text-xs text-slate-200">
               <li>
@@ -124,7 +125,7 @@ function FooterContent() {
                   className="hover:text-white transition-colors flex items-center gap-1.5 group"
                 >
                   <ChevronRight className="w-3 h-3 text-slate-400 group-hover:text-indigo-300 transition-colors shrink-0" />
-                  <span>Privacy Policy</span>
+                  <span>{t("footer.privacyPolicy")}</span>
                 </Link>
               </li>
               <li>
@@ -133,7 +134,7 @@ function FooterContent() {
                   className="hover:text-white transition-colors flex items-center gap-1.5 group"
                 >
                   <ChevronRight className="w-3 h-3 text-slate-400 group-hover:text-indigo-300 transition-colors shrink-0" />
-                  <span>Terms &amp; Conditions</span>
+                  <span>{t("footer.terms")}</span>
                 </Link>
               </li>
               <li>
@@ -142,7 +143,7 @@ function FooterContent() {
                   className="hover:text-white transition-colors flex items-center gap-1.5 group"
                 >
                   <ChevronRight className="w-3 h-3 text-slate-400 group-hover:text-indigo-300 transition-colors shrink-0" />
-                  <span>Refund &amp; Cancellation Policy</span>
+                  <span>{t("footer.refundPolicy")}</span>
                 </Link>
               </li>
               <li>
@@ -151,7 +152,7 @@ function FooterContent() {
                   className="hover:text-white transition-colors flex items-center gap-1.5 group"
                 >
                   <ChevronRight className="w-3 h-3 text-slate-400 group-hover:text-indigo-300 transition-colors shrink-0" />
-                  <span>Contact Us</span>
+                  <span>{t("footer.contactUs")}</span>
                 </Link>
               </li>
             </ul>
@@ -160,13 +161,15 @@ function FooterContent() {
           {/* Column 4 — Support & Trust */}
           <div className="min-w-0 space-y-2.5 sm:space-y-4">
             <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-              Support &amp; Trust
+              {t("footer.supportTrust")}
             </h3>
             <div className="space-y-2.5 sm:space-y-3 text-xs text-slate-200">
               <div className="flex items-start gap-2.5 min-w-0">
                 <Mail className="w-4 h-4 text-indigo-300 shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <span className="block text-[11px] text-slate-300 font-medium">Support Inquiries:</span>
+                  <span className="block text-[11px] text-slate-300 font-medium">
+                    {t("footer.supportInquiries")}
+                  </span>
                   <a
                     href={`mailto:${siteConfig.supportEmail}`}
                     className="text-white hover:text-indigo-300 font-semibold transition-colors break-all"
@@ -174,7 +177,7 @@ function FooterContent() {
                     {siteConfig.supportEmail}
                   </a>
                   <span className="block text-[11px] text-slate-200 font-medium mt-0.5">
-                    SLA: {siteConfig.supportSLA}
+                    {t("footer.slaLabel")} {t("footer.slaValue")}
                   </span>
                 </div>
               </div>
@@ -182,9 +185,11 @@ function FooterContent() {
               <div className="flex items-start gap-2.5 min-w-0">
                 <MapPin className="w-4 h-4 text-indigo-300 shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <span className="block text-[11px] text-slate-300 font-medium">Operating Location:</span>
+                  <span className="block text-[11px] text-slate-300 font-medium">
+                    {t("footer.operatingLocation")}
+                  </span>
                   <span className="text-slate-100 font-medium">
-                    {siteConfig.operatingLocation}
+                    {t("footer.locationValue")}
                   </span>
                 </div>
               </div>
@@ -197,10 +202,10 @@ function FooterContent() {
                   </div>
                   <div className="text-[11px] leading-tight min-w-0">
                     <span className="text-white font-semibold block">
-                      Secured by Razorpay · 256-bit SSL
+                      {t("footer.razorpayTitle")}
                     </span>
                     <span className="text-slate-200 text-[10px] block mt-0.5">
-                      UPI, Cards &amp; NetBanking Protected
+                      {t("footer.razorpaySub")}
                     </span>
                   </div>
                 </div>
@@ -209,14 +214,14 @@ function FooterContent() {
           </div>
         </div>
 
-        {/* Bottom Bar: Copyright on left, Governing Law on right (policy links live in Legal & Compliance) */}
+        {/* Bottom Bar: Copyright on left, Governing Law on right */}
         <div className="pt-5 sm:pt-7 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 text-xs text-slate-200">
           <p className="text-center sm:text-left text-slate-200">
-            &copy; {new Date().getFullYear()} {siteConfig.name}. All rights reserved.
+            &copy; {new Date().getFullYear()} {t("brand.name")}. {t("footer.rights")}
           </p>
 
           <p className="text-center sm:text-right text-slate-200 font-medium">
-            Governing Law: West Bengal, India
+            {t("footer.governingLaw")}
           </p>
         </div>
       </div>

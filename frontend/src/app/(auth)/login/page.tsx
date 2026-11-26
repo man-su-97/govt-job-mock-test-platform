@@ -6,8 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Lock, Mail, BookOpen, Eye, EyeOff, AlertCircle } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
-import { useExamStore } from "@/stores/exam-store";
-import { siteConfig } from "@/config/site";
+import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "@/components/ui/Toast";
 
 function LoginForm() {
@@ -15,7 +14,7 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const redirectUrl = searchParams.get("redirect") || "/dashboard";
 
-  const language = useExamStore((state) => state.language);
+  const { lang: language, t } = useLanguage();
 
   const isProduction = process.env.NODE_ENV === "production";
   const [email, setEmail] = useState(isProduction ? "" : "student@wbcsaspirant.in");
@@ -52,12 +51,10 @@ function LoginForm() {
             <BookOpen className="w-6 h-6" />
           </div>
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-            {language === "bn" ? siteConfig.nameBn : siteConfig.name}
+            {t("brand.name")}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 font-normal leading-relaxed">
-            {language === "bn"
-              ? "ডব্লিউবিসিএস, পুলিশ ও ক্লার্কশিপ মক টেস্টের জন্য সাইন ইন করুন"
-              : "Sign in to access WBCS, Police & Clerkship full tests"}
+            {t("auth.loginSubtitle")}
           </p>
         </div>
 
@@ -74,7 +71,7 @@ function LoginForm() {
           {/* Email Address */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-700 block">
-              {language === "bn" ? "ইমেইল ঠিকানা" : "Email Address"}
+              {t("auth.emailLabel")}
             </label>
             <div className="relative rounded-xl border border-slate-200 bg-white transition-all focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/15">
               <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -94,7 +91,7 @@ function LoginForm() {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-slate-700 block">
-                {language === "bn" ? "পাসওয়ার্ড" : "Password"}
+                {t("auth.passwordLabel")}
               </label>
             </div>
             <div className="relative rounded-xl border border-slate-200 bg-white transition-all focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/15">
@@ -126,7 +123,7 @@ function LoginForm() {
             className="w-full text-xs sm:text-sm font-bold min-h-[44px] rounded-xl shadow-sm bg-brand-primary hover:bg-brand-primary-dark cursor-pointer"
             isLoading={isLoading}
           >
-            {language === "bn" ? "সাইন ইন করুন & এগিয়ে যান" : "Sign In & Continue"}
+            {t("auth.signInContinue")}
           </Button>
         </form>
 
@@ -134,20 +131,16 @@ function LoginForm() {
         <div className="text-center pt-3 border-t border-slate-100 space-y-2.5">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200 shadow-2xs">
             <span>🎁</span>
-            <span>
-              {language === "bn"
-                ? "নতুন সাইন-আপে ২৫টি ফ্রি মক টেস্ট অন্তর্ভুক্ত"
-                : "25 Free Mock Tests Included"}
-            </span>
+            <span>{t("auth.included25")}</span>
           </div>
 
           <p className="text-xs text-slate-600">
-            {language === "bn" ? "নতুন অ্যাসপির্যান্ট? " : "New aspirant? "}
+            {t("auth.newAspirant")}{" "}
             <Link
               href={`/signup?redirect=${encodeURIComponent(redirectUrl)}`}
               className="text-brand-primary hover:text-indigo-700 font-semibold hover:underline"
             >
-              {language === "bn" ? "অ্যাকাউন্ট তৈরি করুন" : "Create an Account"}
+              {t("auth.createAccountLink")}
             </Link>
           </p>
         </div>

@@ -46,7 +46,8 @@ export const siteConfig = {
     free: {
       id: "free",
       name: "Free Starter",
-      subtitle: "বিনামূল্যে ২৫টি মক টেস্ট (25 Free Mocks on Signup)",
+      subtitle: "25 Free Mocks on Signup",
+      subtitleBn: "সাইন আপ করলে ২৫টি ফ্রি মক টেস্ট",
       price: 0,
       priceFormatted: "₹0",
       period: "forever free",
@@ -56,7 +57,8 @@ export const siteConfig = {
     monthly: {
       id: "monthly",
       name: "Monthly Pro",
-      subtitle: "মাসিক আনলিমিটেড প্যাক (Most Flexible)",
+      subtitle: "Most Flexible Monthly Pack",
+      subtitleBn: "মাসিক আনলিমিটেড প্যাক",
       price: 50,
       priceFormatted: "₹50",
       period: "per month",
@@ -66,7 +68,8 @@ export const siteConfig = {
     annual: {
       id: "annual",
       name: "Annual Pass",
-      subtitle: "১ বছরের সম্পূর্ণ প্রস্তুতি (Best Value)",
+      subtitle: "1-Year Complete Prep (Best Value)",
+      subtitleBn: "১ বছরের পুরো প্রস্তুতি",
       price: 400,
       priceFormatted: "₹400",
       period: "per year",

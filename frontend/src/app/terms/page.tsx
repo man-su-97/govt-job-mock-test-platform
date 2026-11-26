@@ -180,7 +180,7 @@ export default function TermsAndConditionsPage() {
                 <strong>Instant Provisioning:</strong> Digital subscription benefits (unlimited mock attempts, PYQ solutions, and analytics) are activated immediately upon payment authorization.
               </li>
               <li>
-                <strong>Cancellation Rules:</strong> Subscriptions may be cancelled anytime prior to renewal via account settings, as specified in our Refund &amp; Cancellation Policy.
+                <strong>Cancellation Rules:</strong> Subscriptions may be canceled anytime prior to renewal via account settings, as specified in our Refund &amp; Cancellation Policy.
               </li>
             </ul>
           </section>

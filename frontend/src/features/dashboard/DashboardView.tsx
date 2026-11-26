@@ -29,6 +29,8 @@ import { HeroBanner } from "@/components/dashboard/HeroBanner";
 import { TargetExaminationsSection } from "@/components/dashboard/TargetExaminationsSection";
 
 import { siteConfig } from "@/config/site";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateSubject } from "@/i18n/translations";
 
 // Helper to format remaining time
 function formatRemaining(expiresAt?: string | null): string {
@@ -51,6 +53,7 @@ function nextMonthReset(): string {
 }
 
 export const DashboardView: React.FC = () => {
+  const { lang, t, pickLang } = useLanguage();
   const [exams, setExams] = useState<ExamListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -243,7 +246,7 @@ export const DashboardView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6 pb-6 sm:pb-8 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto">
+    <div className="bg-slate-50/80 space-y-4 sm:space-y-6 pb-6 sm:pb-8 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto">
       {/* ── 1. Main Hero Section (Introduction & Primary Actions) ────────── */}
       <HeroBanner isLoggedIn={isLoggedIn} onLogout={handleLogout} />
 
@@ -271,17 +274,17 @@ export const DashboardView: React.FC = () => {
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-400 text-amber-950 shadow-2xs">
                 <Gift className="w-3.5 h-3.5" />
-                <span>Launch Bonus</span>
+                <span>{t("dash.launchBonus")}</span>
               </span>
-              <span className="text-xs font-bold text-indigo-200">25 Free Mock Tests Unlocked</span>
+              <span className="text-xs font-bold text-indigo-200">{t("dash.unlocked25")}</span>
             </div>
 
             <div className="space-y-1 pr-6">
               <h3 className="text-base sm:text-lg font-black tracking-tight leading-snug">
-                Ready for your first official simulation?
+                {t("dash.readyFirstSim")}
               </h3>
               <p className="text-xs text-indigo-100 font-normal leading-relaxed max-w-xl">
-                Start with a diagnostic mock test to calibrate your speed efficiency, establish your All-Bengal rank, and unlock topic mastery analytics.
+                {t("dash.readyFirstSimDesc")}
               </p>
             </div>
 
@@ -295,12 +298,12 @@ export const DashboardView: React.FC = () => {
                   className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-brand-primary-dark font-extrabold text-xs shadow-soft transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
                 >
                   <PlayCircle className="w-4 h-4 text-brand-primary" />
-                  <span>Start Recommended Starter Mock</span>
+                  <span>{t("dash.startStarterMock")}</span>
                   <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
                 </button>
               </Link>
               <Link href="/exams" className="text-xs text-indigo-200 hover:text-white font-semibold text-center sm:text-left py-1">
-                Explore Full Catalog →
+                {t("dash.exploreFullCatalog")}
               </Link>
             </div>
           </div>
@@ -317,12 +320,12 @@ export const DashboardView: React.FC = () => {
             <div className="min-w-0 space-y-0.5">
               <div className="flex items-center gap-2">
                 <span className="font-extrabold text-rose-700 uppercase tracking-wide text-[10px] bg-rose-200/70 px-2 py-0.5 rounded-full">
-                  Upcoming Live Test
+                  {t("dash.upcomingLive")}
                 </span>
-                <span className="text-[11px] font-semibold text-emerald-700">100% Free Entry</span>
+                <span className="text-[11px] font-semibold text-emerald-700">{t("dash.freeEntry")}</span>
               </div>
               <p className="font-bold text-slate-900 truncate text-sm">
-                {upcomingLiveTest.title_en}
+                {pickLang(upcomingLiveTest.title_en, upcomingLiveTest.title_bn)}
               </p>
             </div>
           </div>
@@ -332,7 +335,7 @@ export const DashboardView: React.FC = () => {
               type="button"
               className="w-full sm:w-auto px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
             >
-              <span>View Live Arena</span>
+              <span>{t("dash.viewLiveArena")}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </Link>
@@ -346,16 +349,11 @@ export const DashboardView: React.FC = () => {
             <div className="space-y-0.5 flex-1 min-w-0">
               <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1">
                 <PlayCircle className="w-3.5 h-3.5" />
-                {summary.in_progress.attempt_mode === "PRACTICE" ? "Continue Practice Drill" : "Continue Active Test"}
+                {summary.in_progress.attempt_mode === "PRACTICE" ? t("dash.continuePractice") : t("dash.continueActive")}
               </span>
               <p className="text-sm font-bold text-slate-900 truncate">
-                {summary.in_progress.exam_title_en}
+                {pickLang(summary.in_progress.exam_title_en, summary.in_progress.exam_title_bn)}
               </p>
-              {summary.in_progress.exam_title_bn && (
-                <p className="text-xs text-slate-500 font-bengali truncate">
-                  {summary.in_progress.exam_title_bn}
-                </p>
-              )}
             </div>
             <Link href={`/exam/${summary.in_progress.exam_id}`}>
               <Button
@@ -363,7 +361,7 @@ export const DashboardView: React.FC = () => {
                 size="sm"
                 className="text-xs bg-amber-500 hover:bg-amber-600 text-white min-h-[44px] px-3.5 font-bold shadow-xs whitespace-nowrap"
               >
-                Resume →
+                {t("dash.resume")}
               </Button>
             </Link>
           </div>
@@ -372,12 +370,12 @@ export const DashboardView: React.FC = () => {
           <div className="space-y-1 pt-0.5">
             <div className="flex justify-between text-xs text-slate-600">
               <span>
-                {summary.in_progress.answered_count} / {summary.in_progress.total_questions} answered
+                {summary.in_progress.answered_count} / {summary.in_progress.total_questions} {t("dash.answered")}
               </span>
               <span className="flex items-center gap-1 text-amber-700 font-semibold">
                 <Timer className="w-3 h-3" />
                 {summary.in_progress.attempt_mode === "PRACTICE" || !summary.in_progress.expires_at
-                  ? "Self-Paced Practice"
+                  ? t("dash.selfPacedPractice")
                   : formatRemaining(summary.in_progress.expires_at)}
               </span>
             </div>
@@ -410,20 +408,20 @@ export const DashboardView: React.FC = () => {
               </div>
               <div>
                 <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider block">
-                  Mock Test Credits
+                  {t("dash.mockCredits")}
                 </span>
                 <span className="text-xs text-slate-600 font-medium">
                   <strong className="text-slate-900 text-sm font-black">
                     {Number(summary?.mock_credits ?? siteConfig.pricing.free.freeTests)}
                   </strong>{" "}
-                  / {siteConfig.pricing.free.freeTests} Mocks Left
+                  / {siteConfig.pricing.free.freeTests} {t("dash.mocksLeft")}
                 </span>
               </div>
             </div>
 
             <Link href="/profile">
               <span className="text-xs font-bold text-brand-primary hover:text-brand-primary-dark transition-colors flex items-center gap-1 min-h-[36px]">
-                <span>Credit Wallet</span>
+                <span>{t("dash.creditWallet")}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </span>
             </Link>
@@ -448,14 +446,14 @@ export const DashboardView: React.FC = () => {
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-slate-400 font-medium mt-1.5">
-            <span>1 Test = 1 Credit</span>
+            <span>{t("dash.creditRule")}</span>
             <span>
               {Math.max(
                 0,
                 siteConfig.pricing.free.freeTests -
                   Number(summary?.mock_credits ?? siteConfig.pricing.free.freeTests)
               )}{" "}
-              Used
+              {t("dash.used")}
             </span>
           </div>
         </div>
@@ -476,26 +474,26 @@ export const DashboardView: React.FC = () => {
           <div>
             <h2 className="text-sm md:text-base font-extrabold text-slate-900">
               {selectedChapter !== "All"
-                ? `${selectedChapter} Tests`
+                ? `${selectedChapter} ${t("dash.testsSuffix")}`
                 : selectedSubject !== "All"
-                ? `${selectedSubject} Practice Tests`
+                ? `${translateSubject(selectedSubject, lang)} ${t("dash.practiceTestsSuffix")}`
                 : selectedTargetExam !== "All"
-                ? `${selectedTargetExam} Tests`
-                : "Featured Mock Tests"}
+                ? `${selectedTargetExam} ${t("dash.testsSuffix")}`
+                : t("dash.featuredMocks")}
             </h2>
             <p className="text-[11px] md:text-xs text-slate-500 font-medium">
               {selectedTargetExam !== "All"
-                ? `Showing ${displayedExams.length} tests matching ${selectedTargetExam}`
+                ? `${displayedExams.length} ${t("dash.testsSuffix")} · ${selectedTargetExam}`
                 : selectedSubject === "All"
-                ? `Showing top 4 curated tests across subjects`
-                : `Showing ${displayedExams.length} tests in ${selectedSubject}`}
+                ? t("dash.showingTop4")
+                : `${displayedExams.length} ${t("dash.testsSuffix")} · ${translateSubject(selectedSubject, lang)}`}
             </p>
           </div>
           <Link
             href="/exams"
             className="text-xs md:text-sm text-brand-primary hover:text-brand-primary-dark font-bold inline-flex items-center min-h-[36px]"
           >
-            <span>View All</span>
+            <span>{t("dash.viewAll")}</span>
             <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
           </Link>
         </div>
@@ -509,11 +507,9 @@ export const DashboardView: React.FC = () => {
           </div>
         ) : displayedExams.length === 0 ? (
           <Card className="p-6 text-center space-y-2 bg-white">
-            <p className="text-sm font-bold text-slate-800">No mock tests found</p>
+            <p className="text-sm font-bold text-slate-800">{t("dash.noTestsFound")}</p>
             <p className="text-xs text-slate-500 max-w-xs mx-auto">
-              No exams currently match {selectedTargetExam !== "All" ? selectedTargetExam : selectedSubject}{" "}
-              {selectedChapter !== "All" ? `> ${selectedChapter}` : ""}.
-              Try selecting another exam or reset the filter.
+              {t("dash.noTestsDesc")}
             </p>
             <Button
               variant="outline"
@@ -524,7 +520,7 @@ export const DashboardView: React.FC = () => {
               }}
               className="text-xs font-bold min-h-[36px] mt-1"
             >
-              Show All Tests
+              {t("dash.showAllTests")}
             </Button>
           </Card>
         ) : (
@@ -541,13 +537,13 @@ export const DashboardView: React.FC = () => {
         <div className="space-y-2 pt-2 border-t border-slate-200">
           <h2 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
             <TrendingUp className="w-4 h-4 text-slate-500" />
-            Recent Performance
+            {t("dash.recentPerformance")}
           </h2>
 
           {!summary || summary.recent_attempts.length === 0 ? (
             <Card className="p-4 text-center bg-white">
               <p className="text-xs text-slate-500">
-                Complete your first mock test to see your score &amp; accuracy analysis.
+                {t("dash.completeFirstPrompt")}
               </p>
             </Card>
           ) : (
@@ -575,12 +571,12 @@ export const DashboardView: React.FC = () => {
 
                     <div className="flex-1 min-w-0 space-y-0.5">
                       <p className="text-xs font-bold text-slate-900 truncate">
-                        {attempt.exam_title_en}
+                        {pickLang(attempt.exam_title_en, attempt.exam_title_bn)}
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Score: <strong className="text-slate-800">{scoreDisplay}</strong>
+                        {t("dash.scoreLabel")} <strong className="text-slate-800">{scoreDisplay}</strong>
                         <span className="mx-1.5 text-slate-300">·</span>
-                        {accuracyDisplay} accuracy
+                        {accuracyDisplay} {t("dash.accuracy")}
                       </p>
                     </div>
 
@@ -588,7 +584,7 @@ export const DashboardView: React.FC = () => {
                       href={`/exam/${attempt.exam_id}/result?attempt=${attempt.attempt_id}`}
                       className="text-xs font-bold text-primary-600 hover:text-primary-800 whitespace-nowrap flex items-center gap-0.5 min-h-[44px] px-1"
                     >
-                      View <ChevronRight className="w-3.5 h-3.5" />
+                      {t("dash.view")} <ChevronRight className="w-3.5 h-3.5" />
                     </Link>
                   </div>
                 );
@@ -603,13 +599,13 @@ export const DashboardView: React.FC = () => {
         <div className="bg-gradient-to-r from-brand-primary via-indigo-600 to-indigo-800 rounded-2xl p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-soft border border-indigo-400/30">
           <div className="space-y-1.5 max-w-lg">
             <span className="text-amber-300 text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
-              <Gift className="w-3.5 h-3.5" /> Launch Offer · 100% Free
+              <Gift className="w-3.5 h-3.5" /> {t("dash.launchOffer")}
             </span>
             <h3 className="text-base sm:text-lg font-black tracking-tight leading-snug">
-              Start Your WBPSC &amp; WBCS Prep — Get 25 Free Mock Tests on Sign Up
+              {t("dash.ctaBannerTitle")}
             </h3>
             <p className="text-xs text-indigo-100 font-normal leading-relaxed">
-              Instant access to official TCS-iON pattern full mocks, instant solutions, and All-Bengal rank prediction. No credit card required.
+              {t("dash.ctaBannerDesc")}
             </p>
           </div>
           <Link href="/signup" className="shrink-0">
@@ -618,7 +614,7 @@ export const DashboardView: React.FC = () => {
               size="sm"
               className="w-full sm:w-auto text-xs font-black bg-white hover:bg-slate-100 text-brand-primary min-h-[44px] px-5 py-2.5 rounded-xl shadow-soft whitespace-nowrap cursor-pointer active:scale-[0.98]"
             >
-              Claim 25 Free Mocks →
+              {t("dash.claim25")}
             </Button>
           </Link>
         </div>
@@ -626,13 +622,13 @@ export const DashboardView: React.FC = () => {
         <div className="bg-slate-900 rounded-2xl p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-soft border border-slate-800">
           <div className="space-y-1.5 max-w-lg">
             <span className="text-rose-400 text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
-              <Radio className="w-3.5 h-3.5 animate-pulse" /> Live Competition
+              <Radio className="w-3.5 h-3.5 animate-pulse" /> {t("dash.liveCompetition")}
             </span>
             <h3 className="text-base sm:text-lg font-black tracking-tight leading-snug">
-              All-Bengal Live Mock Arena
+              {t("dash.liveArenaTitle")}
             </h3>
             <p className="text-xs text-slate-400 font-normal leading-relaxed">
-              Compete with thousands of West Bengal aspirants under real exam pressure with live leaderboards and percentile analysis.
+              {t("dash.liveArenaDesc")}
             </p>
           </div>
           <Link href="/live-tests" className="shrink-0">
@@ -641,7 +637,7 @@ export const DashboardView: React.FC = () => {
               size="sm"
               className="w-full sm:w-auto text-xs font-black bg-rose-600 hover:bg-rose-700 text-white min-h-[44px] px-5 py-2.5 rounded-xl shadow-soft whitespace-nowrap cursor-pointer active:scale-[0.98]"
             >
-              Enter Live Arena →
+              {t("dash.enterLiveArena")}
             </Button>
           </Link>
         </div>

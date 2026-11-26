@@ -4,10 +4,12 @@ import React, { Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Home, BookOpen, Radio, User } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
 
 function BottomNavContent() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
+  useSearchParams();
+  const { t } = useLanguage();
 
   // Hide bottom nav during active examinations
   if (pathname.includes("/exam/") && !pathname.includes("/result")) {
@@ -18,10 +20,10 @@ function BottomNavContent() {
   const isMocksActive = pathname === "/exams";
 
   const navItems = [
-    { label: "Home", href: "/dashboard", icon: Home, isActive: pathname === "/dashboard" },
-    { label: "Mocks", href: "/exams", icon: BookOpen, isActive: isMocksActive },
-    { label: "Live Tests", href: "/live-tests", icon: Radio, isActive: isLiveActive, hasLiveBadge: true },
-    { label: "Profile", href: "/profile", icon: User, isActive: pathname === "/profile" },
+    { key: "home", label: t("nav.home"), href: "/dashboard", icon: Home, isActive: pathname === "/dashboard" },
+    { key: "mocks", label: t("nav.mocksShort"), href: "/exams", icon: BookOpen, isActive: isMocksActive },
+    { key: "live", label: t("nav.liveTests"), href: "/live-tests", icon: Radio, isActive: isLiveActive, hasLiveBadge: true },
+    { key: "profile", label: t("nav.profile"), href: "/profile", icon: User, isActive: pathname === "/profile" },
   ];
 
   return (
@@ -32,7 +34,7 @@ function BottomNavContent() {
           const Icon = item.icon;
           return (
             <Link
-              key={item.label}
+              key={item.key}
               href={item.href}
               className={`flex flex-col items-center justify-center py-1 px-3 md:px-5 rounded-xl text-[11px] md:text-xs font-medium min-h-[48px] touch-target transition-all ${
                 isActive

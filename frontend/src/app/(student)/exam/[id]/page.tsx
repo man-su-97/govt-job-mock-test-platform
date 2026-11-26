@@ -30,11 +30,13 @@ import { ExamListItem } from "@/types";
 import { useExamIntegrity, ExamIntegrityWarningModal } from "@/hooks/useExamIntegrity";
 import { hasExceededGuestLimit, incrementGuestMockAttempts } from "@/lib/guest-tracker";
 import { executeExamSubmission } from "@/lib/exam-submission";
+import { useLanguage } from "@/context/LanguageContext";
 
 export default function ExamSessionPage() {
   const params = useParams();
   const router = useRouter();
   const examId = params.id as string;
+  const { lang } = useLanguage();
 
   const session = useExamStore((state) => state.session);
   const currentIndex = useExamStore((state) => state.currentIndex);
@@ -44,6 +46,7 @@ export default function ExamSessionPage() {
   const setSubmitModalOpen = useExamStore((state) => state.setSubmitModalOpen);
   const setOnlineStatus = useExamStore((state) => state.setOnlineStatus);
   const flushOfflineQueue = useExamStore((state) => state.flushOfflineQueue);
+  const setStoreLanguage = useExamStore((state) => state.setLanguage);
 
   // Pre-exam mode selection & initialization state (defaults to EXAM mode)
   const [selectedMode, setSelectedMode] = useState<SimulatorMode>("EXAM");
@@ -83,6 +86,13 @@ export default function ExamSessionPage() {
       window.removeEventListener("offline", handleOffline);
     };
   }, [setOnlineStatus, flushOfflineQueue]);
+
+  // Sync initial question language with global EN/BN preference before starting
+  useEffect(() => {
+    if (!isStarted) {
+      setStoreLanguage(lang);
+    }
+  }, [lang, isStarted, setStoreLanguage]);
 
   // Load exam metadata and auth state on mount
   useEffect(() => {

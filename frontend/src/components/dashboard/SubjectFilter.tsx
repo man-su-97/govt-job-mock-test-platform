@@ -12,6 +12,8 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateSubject } from "@/i18n/translations";
 
 export interface SubjectItem {
   key: string;
@@ -21,7 +23,7 @@ export interface SubjectItem {
 }
 
 export const MAJOR_SUBJECTS: SubjectItem[] = [
-  { key: "All", label: "All Subjects", bengali: "সকল বিষয়", icon: Layers },
+  { key: "All", label: "All Subjects", bengali: "সব বিষয়", icon: Layers },
   { key: "Math", label: "Math", bengali: "গণিত", icon: Calculator },
   { key: "English", label: "English", bengali: "ইংরেজি", icon: Languages },
   { key: "Reasoning", label: "Reasoning", bengali: "রিজনিং", icon: BrainCircuit },
@@ -45,6 +47,7 @@ export const SubjectFilter: React.FC<SubjectFilterProps> = ({
   onSelectChapter,
   className = "",
 }) => {
+  const { lang, t } = useLanguage();
   // ── Subject Scroll & Drag State ──────────────────────────────────────────
   const subjectScrollRef = useRef<HTMLDivElement>(null);
   const [isSubjectMouseDown, setIsSubjectMouseDown] = useState(false);
@@ -219,7 +222,7 @@ export const SubjectFilter: React.FC<SubjectFilterProps> = ({
             <Filter className="w-4 h-4" />
           </span>
           <h2 className="text-xs sm:text-sm font-bold text-slate-800 uppercase tracking-wider">
-            Subject Filter
+            {t("dash.subjectFilter")}
           </h2>
         </div>
 
@@ -232,7 +235,7 @@ export const SubjectFilter: React.FC<SubjectFilterProps> = ({
               className="inline-flex items-center gap-1.5 text-xs text-brand-primary hover:text-brand-primary-dark font-semibold px-3 py-1 rounded-full hover:bg-brand-primary-light/50 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset to All</span>
+              <span>{t("dash.resetToAll")}</span>
             </button>
           )}
 
@@ -319,21 +322,14 @@ export const SubjectFilter: React.FC<SubjectFilterProps> = ({
                     <Icon className="w-6 h-6 shrink-0 object-contain" />
                   </div>
 
-                  {/* Icon-to-label gap: 8px (mt-2) */}
+                  {/* Icon-to-label gap: 8px (mt-2) — strictly single-language */}
                   <div className="mt-2 flex flex-col items-center justify-center min-w-0">
                     <span
                       className={`text-sm sm:text-base font-bold tracking-tight text-center leading-snug whitespace-nowrap ${
-                        isSelected ? "text-white" : "text-slate-900"
-                      }`}
+                        lang === "bn" ? "font-bengali" : ""
+                      } ${isSelected ? "text-white" : "text-slate-900"}`}
                     >
-                      {subj.label}
-                    </span>
-                    <span
-                      className={`text-xs font-normal font-bengali text-center leading-tight mt-0.5 whitespace-nowrap ${
-                        isSelected ? "text-white/80" : "text-slate-500"
-                      }`}
-                    >
-                      {subj.bengali}
+                      {lang === "bn" ? subj.bengali : subj.label}
                     </span>
                   </div>
                 </button>
@@ -352,9 +348,11 @@ export const SubjectFilter: React.FC<SubjectFilterProps> = ({
           <div className="flex items-center justify-between text-xs px-0.5">
             <span className="font-bold text-slate-700 flex items-center gap-1.5">
               <BookOpen className="w-3.5 h-3.5 text-brand-primary" />
-              <span>{selectedSubject} Chapters</span>
+              <span>
+                {translateSubject(selectedSubject, lang)} {t("dash.chaptersSuffix")}
+              </span>
               <span className="text-[11px] font-normal text-slate-400">
-                ({availableChapters.length} topics)
+                ({availableChapters.length} {t("dash.topics")})
               </span>
             </span>
 
@@ -417,7 +415,7 @@ export const SubjectFilter: React.FC<SubjectFilterProps> = ({
                     : "bg-brand-surface-card text-slate-600 border border-slate-200 hover:border-slate-300 hover:bg-slate-50 shadow-2xs"
                 }`}
               >
-                All {selectedSubject} Chapters
+                {t("dash.allPrefix")} {translateSubject(selectedSubject, lang)} {t("dash.chaptersSuffix")}
               </button>
 
               {/* Dynamic Chapter Pills */}

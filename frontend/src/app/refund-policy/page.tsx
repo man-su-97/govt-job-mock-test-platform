@@ -137,13 +137,13 @@ export default function RefundPolicyPage() {
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong>Access Maintained Until Expiration:</strong> When a subscription is cancelled, access to tests and scorecards remains fully functional until the end of the paid billing period.
+                  <strong>Access Maintained Until Expiration:</strong> When a subscription is canceled, access to tests and scorecards remains fully functional until the end of the paid billing period.
                 </span>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong>No Further Charges:</strong> Once cancelled, no subsequent recurring charges will be initiated against your bank account, card, or UPI.
+                  <strong>No Further Charges:</strong> Once canceled, no subsequent recurring charges will be initiated against your bank account, card, or UPI.
                 </span>
               </div>
             </div>

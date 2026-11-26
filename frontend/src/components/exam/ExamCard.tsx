@@ -15,6 +15,8 @@ import {
   Tag,
 } from "lucide-react";
 import { ExamListItem } from "@/types";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateSubject } from "@/i18n/translations";
 
 const UPPERCASE_ACRONYMS = new Set([
   "WBCS",
@@ -114,25 +116,33 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
   className = "",
   isDrill: explicitIsDrill,
 }) => {
+  const { lang, t, pickLang } = useLanguage();
+
   const isDrill =
     explicitIsDrill !== undefined
       ? explicitIsDrill
       : exam.exam_type === "TOPIC_PRACTICE";
 
-  const firstCategoryName =
+  const firstCategoryObj =
     exam.categories && exam.categories.length > 0
-      ? exam.categories[0].name_en
-      : exam.category?.name_en || null;
+      ? exam.categories[0]
+      : exam.category || null;
 
-  // Build a concise category/subject taxonomy tag
+  const firstCategoryName = firstCategoryObj
+    ? pickLang(firstCategoryObj.name_en, firstCategoryObj.name_bn)
+    : null;
+
+  const displaySubject = exam.subject ? translateSubject(exam.subject, lang) : null;
+
+  // Build a concise single-language category/subject taxonomy tag
   const headerTaxonomy =
-    exam.subject && exam.chapter
-      ? `${exam.subject}: ${exam.chapter}`
+    displaySubject && exam.chapter
+      ? `${displaySubject}: ${exam.chapter}`
       : exam.chapter
       ? exam.chapter
-      : exam.subject
-      ? exam.subject
-      : firstCategoryName || "Mock Exam";
+      : displaySubject
+      ? displaySubject
+      : firstCategoryName || t("card.mockExam");
 
   // Pick single primary target exam for clean teaser scan
   const rawTarget =
@@ -146,10 +156,10 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
 
   // Level / Difficulty Label
   const levelLabel = isDrill
-    ? "Practice Drill"
+    ? t("card.practiceBadge")
     : exam.exam_type === "FULL_MOCK"
-    ? "Full Mock"
-    : "State Level";
+    ? t("card.mockBadge")
+    : t("card.stateLevel");
 
   const targetHref = `/exam/${exam.id}${isDrill ? "?mode=PRACTICE" : "?mode=EXAM"}`;
 
@@ -157,153 +167,154 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
   const cleanTitleEn = React.useMemo(() => {
     const raw = (exam.title_en || "").trim();
     if (!raw) return "";
-    let t = raw;
+    let tTitle = raw;
     if (exam.subject) {
       const escapedSubject = exam.subject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const subjectPrefix = new RegExp(`^${escapedSubject}\\s*:\\s*`, "i");
-      t = t.replace(subjectPrefix, "");
+      tTitle = tTitle.replace(subjectPrefix, "");
     }
     if (exam.subject || /^(Math|Mathematics|English|Reasoning|GK|General Studies)\b/i.test(headerTaxonomy)) {
-      t = t.replace(/^(Math|Mathematics|English|Reasoning|GK|General Studies)\s*:\s*/i, "");
+      tTitle = tTitle.replace(/^(Math|Mathematics|English|Reasoning|GK|General Studies)\s*:\s*/i, "");
     }
-    const stripped = t.trim() || raw;
+    const stripped = tTitle.trim() || raw;
     return normalizeAllCapsTitle(stripped);
   }, [exam.title_en, exam.subject, headerTaxonomy]);
 
   const cleanTitleBn = React.useMemo(() => {
-    let t = exam.title_bn || "";
-    t = t.replace(/^(গণিত|ইংরেজি|রিজনিং|জিকে|সাধারণ জ্ঞান)\s*:\s*/i, "");
-    return t.trim();
+    let tTitle = exam.title_bn || "";
+    tTitle = tTitle.replace(/^(গণিত|ইংরেজি|রিজনিং|জিকে|সাধারণ জ্ঞান)\s*:\s*/i, "");
+    return tTitle.trim();
   }, [exam.title_bn]);
+
+  const displayTitle = pickLang(cleanTitleEn, cleanTitleBn || exam.title_bn);
+  const displayDescription = pickLang(exam.description_en, exam.description_bn);
 
   return (
     <div
       data-testid={`exam-card-${exam.id}`}
-      className={`relative h-full flex flex-col justify-between p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 hover:border-indigo-300 shadow-sm select-none transition-all duration-200 hover:shadow-md group ${className}`}
+      className={`relative h-full flex flex-col justify-between p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/80 border-t-4 ${
+        isDrill ? "border-t-emerald-500" : "border-t-indigo-600"
+      } hover:border-indigo-300 shadow-sm hover:shadow-md hover:-translate-y-0.5 select-none transition-all duration-200 group ${className}`}
     >
       {/* ── Content Area (Flexible Vertical Layout) ───────────────────────── */}
       <div className="relative z-10 flex-1 flex flex-col">
-        {/* 1. Standardized Badge Row (Flexible wrap with shrink-0 so no badge text or icon ever clips) */}
-        <div className="flex flex-wrap items-center gap-1.5 min-h-[26px]">
-          {/* Header Taxonomy Badge (Clickable Topic / Subject Pill) */}
-          {exam.chapter ? (
-            <Link
-              href={`/exams?topic=${encodeURIComponent(exam.chapter)}${
-                exam.subject ? `&subject=${encodeURIComponent(exam.subject)}` : ""
-              }`}
-              onClick={(e) => e.stopPropagation()}
-              data-testid="exam-card-header"
-              className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold leading-none tracking-wide text-slate-700 bg-slate-100 border border-slate-200 hover:border-indigo-400 hover:text-indigo-700 hover:bg-indigo-50 max-w-[170px] sm:max-w-[240px] truncate transition-colors cursor-pointer group/pill shrink-0"
-              title={`Topic: ${headerTaxonomy} — Click to view all tests`}
-            >
-              <Tag className="w-3 h-3 mr-1 text-slate-400 group-hover/pill:text-indigo-600 shrink-0" />
-              <span className="truncate">{headerTaxonomy}</span>
-            </Link>
-          ) : exam.subject ? (
-            <Link
-              href={`/exams?subject=${encodeURIComponent(exam.subject)}`}
-              onClick={(e) => e.stopPropagation()}
-              data-testid="exam-card-header"
-              className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold leading-none tracking-wide text-slate-700 bg-slate-100 border border-slate-200 hover:border-indigo-400 hover:text-indigo-700 hover:bg-indigo-50 max-w-[170px] sm:max-w-[240px] truncate transition-colors cursor-pointer group/pill shrink-0"
-              title={`Subject: ${exam.subject} — Click to view all tests`}
-            >
-              <Tag className="w-3 h-3 mr-1 text-slate-400 group-hover/pill:text-indigo-600 shrink-0" />
-              <span className="truncate">{headerTaxonomy}</span>
-            </Link>
-          ) : (
-            <span
-              data-testid="exam-card-header"
-              className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold leading-none tracking-wide text-slate-700 bg-slate-100 border border-slate-200 max-w-[170px] sm:max-w-[240px] truncate shrink-0"
-              title={headerTaxonomy}
-            >
-              {headerTaxonomy}
-            </span>
-          )}
-
-          {/* Difficulty / Format Level Badge */}
-          <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold leading-none tracking-wide border shrink-0 ${
-              isDrill
-                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                : "bg-indigo-50 text-indigo-700 border-indigo-200"
-            }`}
-          >
-            {isDrill ? (
-              <Sparkles className="w-3 h-3 text-emerald-600 shrink-0" />
+        {/* 1. Single-Line Header Row: Topic + Format on left, FREE/Credit pinned right */}
+        <div className="flex items-center justify-between gap-2 min-h-[26px]">
+          <div className="flex items-center gap-1.5 min-w-0 truncate">
+            {/* Header Taxonomy Badge (Clickable Topic / Subject Pill) */}
+            {exam.chapter ? (
+              <Link
+                href={`/exams?topic=${encodeURIComponent(exam.chapter)}${
+                  exam.subject ? `&subject=${encodeURIComponent(exam.subject)}` : ""
+                }`}
+                onClick={(e) => e.stopPropagation()}
+                data-testid="exam-card-header"
+                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold leading-none tracking-wide text-slate-700 bg-slate-100 border border-slate-200 hover:border-indigo-400 hover:text-indigo-700 hover:bg-indigo-50 min-w-0 max-w-full truncate transition-colors cursor-pointer group/pill shrink"
+                title={headerTaxonomy}
+              >
+                <Tag className="w-3 h-3 mr-1 text-slate-400 group-hover/pill:text-indigo-600 shrink-0" />
+                <span className="truncate">{headerTaxonomy}</span>
+              </Link>
+            ) : exam.subject ? (
+              <Link
+                href={`/exams?subject=${encodeURIComponent(exam.subject)}`}
+                onClick={(e) => e.stopPropagation()}
+                data-testid="exam-card-header"
+                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold leading-none tracking-wide text-slate-700 bg-slate-100 border border-slate-200 hover:border-indigo-400 hover:text-indigo-700 hover:bg-indigo-50 min-w-0 max-w-full truncate transition-colors cursor-pointer group/pill shrink"
+                title={headerTaxonomy}
+              >
+                <Tag className="w-3 h-3 mr-1 text-slate-400 group-hover/pill:text-indigo-600 shrink-0" />
+                <span className="truncate">{headerTaxonomy}</span>
+              </Link>
             ) : (
-              <Shield className="w-3 h-3 text-indigo-600 shrink-0" />
+              <span
+                data-testid="exam-card-header"
+                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold leading-none tracking-wide text-slate-700 bg-slate-100 border border-slate-200 min-w-0 max-w-full truncate shrink"
+                title={headerTaxonomy}
+              >
+                {headerTaxonomy}
+              </span>
             )}
-            <span>{levelLabel}</span>
-          </span>
+
+            {/* Difficulty / Format Level Badge */}
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold leading-none tracking-wide border shrink-0 ${
+                isDrill
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-indigo-50 text-indigo-700 border-indigo-200"
+              }`}
+            >
+              {isDrill ? (
+                <Sparkles className="w-3 h-3 text-emerald-600 shrink-0" />
+              ) : (
+                <Shield className="w-3 h-3 text-indigo-600 shrink-0" />
+              )}
+              <span>{levelLabel}</span>
+            </span>
+          </div>
 
           {/* Pricing Status Badge: Distinct FREE vs PAID */}
           {exam.is_free ? (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 shadow-sm shrink-0 ml-auto">
-              FREE
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 shadow-sm shrink-0">
+              {t("card.free")}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-amber-800 bg-amber-50 border border-amber-200 shadow-sm shrink-0 ml-auto">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-amber-800 bg-amber-50 border border-amber-200 shadow-sm shrink-0">
               <Coins className="w-3 h-3 text-amber-600 shrink-0" />
-              <span>1 CREDIT</span>
+              <span>{t("card.oneCredit")}</span>
             </span>
           )}
         </div>
 
-        {/* 2. Dark Slate Title & Bilingual Bengali Representation */}
-        <div className="mt-3.5 sm:mt-4 flex-1 flex flex-col justify-start">
+        {/* 2. Single-Language Card Title & Optional Description */}
+        <div className="mt-3.5 sm:mt-4 mb-4 flex flex-col justify-start">
           <Link href={targetHref} className="block group-hover:text-indigo-600 transition-colors">
             <h3
               data-testid="exam-card-title"
-              className="text-base sm:text-lg font-bold text-slate-900 leading-snug tracking-tight line-clamp-2 min-h-[2.5rem] sm:min-h-[3rem]"
+              className={`text-base sm:text-lg font-bold text-slate-900 leading-snug tracking-tight line-clamp-2 min-h-[2.5rem] sm:min-h-[3rem] ${
+                lang === "bn" ? "font-bengali" : ""
+              }`}
             >
-              {cleanTitleEn}
+              {displayTitle}
             </h3>
           </Link>
 
-          {/* Bengali Title / Subtitle with Proper Script Line-Height */}
-          {cleanTitleBn && (
-            <p
-              className="mt-1 text-xs sm:text-sm font-medium text-slate-600 font-bengali leading-relaxed line-clamp-1 min-h-[1.25rem]"
-              dir="ltr"
-            >
-              {cleanTitleBn}
-            </p>
-          )}
-
-          {/* Optional Chapter/Topic context if not already in header */}
-          {exam.chapter && !headerTaxonomy.includes(exam.chapter) && (
-            <p className="mt-1 text-[11px] text-slate-500 font-medium">
-              Topic: <strong className="text-slate-700 font-semibold">{exam.chapter}</strong>
-            </p>
-          )}
-
-          {/* Optional English description fallback */}
-          {exam.description_en && (
+          {/* Single-language description */}
+          {displayDescription && (
             <p className="mt-1.5 text-xs text-slate-500 leading-relaxed line-clamp-2">
-              {exam.description_en}
+              {displayDescription}
             </p>
           )}
         </div>
 
-        {/* 3. High-Contrast Clean Stats Strip (No redundant divider, clear spacing) */}
-        <div className="mt-3 flex items-center gap-x-3.5 gap-y-1.5 flex-wrap text-xs text-slate-600 font-medium">
+        {/* 3. Structured Spec Container anchored above CTA */}
+        <div className="mt-auto rounded-xl bg-slate-50/90 border border-slate-100 p-3 flex items-center gap-x-3.5 gap-y-2 flex-wrap text-xs text-slate-600 font-medium">
           {/* Questions */}
           <div className="flex items-center gap-1.5 shrink-0">
             <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <span><strong className="text-slate-900 font-bold">{exam.question_count}</strong> Questions</span>
+            <span>
+              <strong className="text-slate-900 font-bold">{exam.question_count}</strong>{" "}
+              {t("card.questions")}
+            </span>
           </div>
 
           {/* Duration */}
           <div className="flex items-center gap-1.5 shrink-0">
             <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <span><strong className="text-slate-900 font-bold">{exam.duration_minutes}</strong> Mins</span>
+            <span>
+              <strong className="text-slate-900 font-bold">{exam.duration_minutes}</strong>{" "}
+              {t("card.mins")}
+            </span>
           </div>
 
           {/* Total Marks */}
           {exam.total_marks > 0 && (
             <div className="flex items-center gap-1.5 shrink-0">
               <Award className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span><strong className="text-slate-900 font-bold">{exam.total_marks}</strong> Marks</span>
+              <span>
+                <strong className="text-slate-900 font-bold">{exam.total_marks}</strong>{" "}
+                {t("card.marks")}
+              </span>
             </div>
           )}
 
@@ -311,16 +322,16 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
           {isDrill ? (
             <div className="flex items-center gap-1 shrink-0 text-emerald-700 font-semibold text-[11px]">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>No Neg</span>
+              <span>{t("card.noNeg")}</span>
             </div>
           ) : exam.negative_marks_per_question > 0 ? (
             <div className="flex items-center gap-1 shrink-0 text-rose-700 font-semibold text-[11px]">
               <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
-              <span>-{exam.negative_marks_per_question} Neg</span>
+              <span>-{exam.negative_marks_per_question} {t("card.neg")}</span>
             </div>
           ) : (
             <div className="flex items-center gap-1 shrink-0 text-slate-500 text-[11px]">
-              <span>No Neg</span>
+              <span>{t("card.noNeg")}</span>
             </div>
           )}
 
@@ -331,14 +342,16 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
               className="flex items-center gap-1.5 shrink-0 text-slate-500 text-[11px]"
             >
               <Target className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span data-testid="exam-suitability-badge">Target: <strong className="text-slate-800 font-semibold">{primaryTarget}</strong></span>
+              <span data-testid="exam-suitability-badge">
+                {t("card.target")} <strong className="text-slate-800 font-semibold">{primaryTarget}</strong>
+              </span>
             </div>
           )}
         </div>
       </div>
 
-      {/* 4. Action Area (Solid Indigo #4F46E5 CTA Pinned at Bottom, Accessible 44px Touch-Target) */}
-      <div className="relative z-10 mt-5 pt-0">
+      {/* 4. Action Area */}
+      <div className="relative z-10 mt-4 pt-0">
         <Link href={targetHref} className="block w-full">
           <button
             data-testid="start-mock-btn"
@@ -352,11 +365,11 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
             {isDrill ? (
               <>
                 <Sparkles className="w-4 h-4 text-emerald-100 shrink-0" />
-                <span>Start Practice Drill (অনুশীলন)</span>
+                <span>{t("card.startPractice")}</span>
               </>
             ) : (
               <>
-                <span>Attempt Mock Test (পরীক্ষা)</span>
+                <span>{t("card.attemptMock")}</span>
                 <ArrowRight className="w-4 h-4 stroke-[2.5] shrink-0 transition-transform group-hover:translate-x-0.5" />
               </>
             )}

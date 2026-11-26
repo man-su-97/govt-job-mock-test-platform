@@ -175,7 +175,7 @@ export function AdminMockEditor({
   // Dynamic Categories State
   const [categories, setCategories] = useState<CategoryOption[]>([
     { slug: "wbcs", name_en: "WBCS (Civil Service)", name_bn: "ডব্লিউবিসিএস" },
-    { slug: "clerkship", name_en: "WBPSC Clerkship", name_bn: "ক্লাকশিপ" },
+    { slug: "clerkship", name_en: "WBPSC Clerkship", name_bn: "ক্লার্কশিপ" },
     { slug: "wb-police", name_en: "WB Police SI & Constable", name_bn: "পশ্চিমবঙ্গ পুলিশ" },
     { slug: "primary-tet", name_en: "Primary TET", name_bn: "প্রাইমারি টেট" },
   ]);

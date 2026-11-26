@@ -3,6 +3,7 @@ import "./globals.css";
 import "katex/dist/katex.min.css";
 import { Footer } from "@/components/Footer";
 import { ToastProvider } from "@/components/ui/Toast";
+import { LanguageProvider } from "@/context/LanguageContext";
 
 import { siteConfig } from "@/config/site";
 
@@ -26,10 +27,12 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full">
       <body className="min-h-full bg-slate-100/90 text-slate-900 antialiased selection:bg-emerald-500 selection:text-white font-sans flex flex-col">
-        <ToastProvider>
-          <div className="flex-1 w-full">{children}</div>
-        </ToastProvider>
-        <Footer />
+        <LanguageProvider>
+          <ToastProvider>
+            <div className="flex-1 w-full">{children}</div>
+          </ToastProvider>
+          <Footer />
+        </LanguageProvider>
       </body>
     </html>
   );

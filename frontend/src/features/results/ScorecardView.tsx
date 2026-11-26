@@ -548,7 +548,7 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
                     <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                     <span>
                       {lang === "bn"
-                        ? "ধাপে ধাপে সমাধান (Step-by-Step Explanation & Derivation):"
+                        ? "ধাপে ধাপে সমাধান:"
                         : "Step-by-Step Explanation & Derivation:"}
                     </span>
                   </div>
