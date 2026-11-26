@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { siteConfig } from "@/config/site";
+import { toast } from "@/components/ui/Toast";
 import {
   AdvancedStudentAnalytics,
   LeaderboardResponse,
@@ -201,12 +202,15 @@ export const StudentProfileView: React.FC = () => {
       }
 
       setSaveSuccess(true);
+      toast.success("Profile updated successfully!");
       setTimeout(() => {
         setIsEditModalOpen(false);
         setSaveSuccess(false);
       }, 1200);
     } catch (err: any) {
-      setSaveError(err.message || "Failed to update profile. Please try again.");
+      const msg = err.message || "Failed to update profile. Please try again.";
+      setSaveError(msg);
+      toast.error(msg);
     } finally {
       setIsSavingProfile(false);
     }

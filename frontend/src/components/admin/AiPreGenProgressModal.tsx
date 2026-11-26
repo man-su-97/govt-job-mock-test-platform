@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Sparkles, CheckCircle2, Loader2, ArrowRight, ShieldCheck, X } from "lucide-react";
+import React, { useEffect, useState, useCallback } from "react";
+import { Sparkles, CheckCircle2, Loader2, ArrowRight, ShieldCheck, X, AlertTriangle, RotateCcw } from "lucide-react";
 import { getApiBaseUrl } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
+import { toast } from "@/components/ui/Toast";
 
 interface AiPreGenProgressModalProps {
   examId: string;
@@ -25,13 +26,67 @@ export const AiPreGenProgressModal: React.FC<AiPreGenProgressModalProps> = ({
     processed: number;
     is_complete: boolean;
     status: string;
+    failed_count?: number;
+    error_log?: string | null;
   }>({
     total: 0,
     processed: 0,
     is_complete: false,
     status: "IN_PROGRESS",
+    failed_count: 0,
   });
   const [isError, setIsError] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  const fetchProgress = useCallback(async () => {
+    if (!examId) return;
+    try {
+      const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
+      const res = await fetch(`${getApiBaseUrl()}/admin/exams/${examId}/ai-progress`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!res.ok) {
+        throw new Error("Failed to poll AI progress");
+      }
+
+      const data = await res.json();
+      setProgress(data);
+      setIsError(false);
+    } catch (err) {
+      console.error("AI progress polling error:", err);
+      setIsError(true);
+    }
+  }, [examId]);
+
+  const handleRetryFailed = async () => {
+    setIsRetrying(true);
+    try {
+      const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
+      const res = await fetch(`${getApiBaseUrl()}/admin/exams/${examId}/retry-failed-ai`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to retry AI processing jobs.");
+      }
+
+      const data = await res.json();
+      toast.success(data.message || "Failed AI jobs re-enqueued for background generation.");
+      await fetchProgress();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to re-enqueue AI jobs.");
+    } finally {
+      setIsRetrying(false);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen || !examId) return;
@@ -173,6 +228,34 @@ export const AiPreGenProgressModal: React.FC<AiPreGenProgressModalProps> = ({
             <span>{progress.total - progress.processed} remaining</span>
           </div>
         </div>
+
+        {/* Failed Jobs Alert & One-Click Retry */}
+        {((progress.failed_count ?? 0) > 0 || progress.status === "FAILED") && (
+          <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 space-y-2 animate-in fade-in">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-rose-900 font-bold text-xs">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  {progress.failed_count || 1} AI Generation Job(s) Failed
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleRetryFailed}
+                disabled={isRetrying}
+                className="px-3 py-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${isRetrying ? "animate-spin" : ""}`} />
+                <span>{isRetrying ? "Retrying..." : "Retry Failed Jobs"}</span>
+              </button>
+            </div>
+            {progress.error_log && (
+              <p className="text-[11px] text-rose-700 font-mono bg-white/70 p-1.5 rounded border border-rose-100 truncate">
+                {progress.error_log}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Benefits Notice */}
         <div className="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 text-xs text-indigo-900 space-y-1">

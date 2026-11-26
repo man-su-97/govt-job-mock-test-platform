@@ -347,11 +347,19 @@ async def get_business_analytics(
     )
     ai_completed = ai_completed_res.scalar() or 0
 
+    ai_failed_res = await db.execute(
+        select(func.count(ExamProcessingQueue.id)).where(
+            ExamProcessingQueue.status == "FAILED"
+        )
+    )
+    ai_failed = ai_failed_res.scalar() or 0
+
     platform_health = PlatformHealthStats(
         db_status="HEALTHY",
         active_in_progress_attempts=in_progress_attempts,
         ai_processing_pending_jobs=ai_pending,
         ai_processing_completed_jobs=ai_completed,
+        ai_processing_failed_jobs=ai_failed,
     )
 
     return BusinessAnalyticsOverviewResponse(

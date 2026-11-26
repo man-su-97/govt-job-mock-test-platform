@@ -34,6 +34,9 @@ import {
   UserCheck,
   UserX,
   BarChart3,
+  Layers,
+  Trophy,
+  Megaphone,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -42,11 +45,14 @@ import { apiClient, getApiBaseUrl } from "@/lib/api-client";
 import { ExamListItem } from "@/types";
 import { AdminMockEditor } from "@/components/admin/AdminMockEditor";
 import { ManageCategoriesModal } from "@/components/admin/ManageCategoriesModal";
+import { ManageTopicsModal } from "@/components/admin/ManageTopicsModal";
 import { AdminPdfExtractorModal } from "@/components/admin/AdminPdfExtractorModal";
 import { AdminCouponModal, AdminCoupon } from "@/components/admin/AdminCouponModal";
+import { AdminBannerModal, AdminBanner } from "@/components/admin/AdminBannerModal";
 import { AdminAiSettingsModal } from "@/components/admin/AdminAiSettingsModal";
 import { BusinessAnalyticsDashboard } from "@/components/admin/BusinessAnalyticsDashboard";
 import { QuestionRow, MockTestFormData } from "@/components/admin/types";
+import { toast } from "@/components/ui/Toast";
 
 export interface AdminAuthEvent {
   id: string;
@@ -126,6 +132,7 @@ export default function ProtectedAdminPage() {
   const [examFilter, setExamFilter] = useState<"ALL" | "LIVE" | "DRAFT">("ALL");
   const [examSearchQuery, setExamSearchQuery] = useState("");
   const [isManageCategoriesModalOpen, setIsManageCategoriesModalOpen] = useState(false);
+  const [isManageTopicsModalOpen, setIsManageTopicsModalOpen] = useState(false);
   const [isPdfExtractorModalOpen, setIsPdfExtractorModalOpen] = useState(false);
 
   // Registered Users & Telemetry State
@@ -146,6 +153,17 @@ export default function ProtectedAdminPage() {
   const [isLoadingCoupons, setIsLoadingCoupons] = useState(false);
   const [isCreateCouponModalOpen, setIsCreateCouponModalOpen] = useState(false);
 
+  // Bulk Batch Assignment State
+  const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
+  const [bulkBatchName, setBulkBatchName] = useState("");
+  const [isAssigningBulkBatch, setIsAssigningBulkBatch] = useState(false);
+
+  // Promotional Banners State
+  const [bannerList, setBannerList] = useState<AdminBanner[]>([]);
+  const [isLoadingBanners, setIsLoadingBanners] = useState(false);
+  const [isCreateBannerModalOpen, setIsCreateBannerModalOpen] = useState(false);
+  const [promoTab, setPromoTab] = useState<"COUPONS" | "BANNERS">("COUPONS");
+
   // AI Provider & Model Engine Settings Modal State
   const [isAiSettingsModalOpen, setIsAiSettingsModalOpen] = useState(false);
 
@@ -153,6 +171,16 @@ export default function ProtectedAdminPage() {
   const [statusMsg, setStatusMsg] = useState<{ type: "success" | "error"; text: string } | null>(
     null
   );
+
+  const notifyStatus = (msg: { type: "success" | "error"; text: string } | null) => {
+    setStatusMsg(msg);
+    if (!msg) return;
+    if (msg.type === "success") {
+      toast.success(msg.text);
+    } else {
+      toast.error(msg.text);
+    }
+  };
 
   const getAdminHeaders = () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
@@ -174,6 +202,7 @@ export default function ProtectedAdminPage() {
         loadUsers();
         loadAnalyticsSummary();
         loadCoupons();
+        loadBanners();
       }
     }
   }, [router]);
@@ -271,16 +300,16 @@ export default function ProtectedAdminPage() {
       if (res.ok) {
         const updated = await res.json();
         setCouponList((prev) => prev.map((c) => (c.id === couponId ? updated : c)));
-        setStatusMsg({
+        notifyStatus({
           type: "success",
           text: `Coupon "${updated.code}" marked as ${updated.is_active ? "ACTIVE" : "INACTIVE"}.`,
         });
       } else {
         const err = await res.json().catch(() => ({ detail: "Failed to update coupon" }));
-        setStatusMsg({ type: "error", text: err.detail || "Failed to update coupon." });
+        notifyStatus({ type: "error", text: err.detail || "Failed to update coupon." });
       }
     } catch (e: any) {
-      setStatusMsg({ type: "error", text: e.message || "Failed to update coupon." });
+      notifyStatus({ type: "error", text: e.message || "Failed to update coupon." });
     }
   };
 
@@ -294,16 +323,178 @@ export default function ProtectedAdminPage() {
       });
       if (res.ok) {
         setCouponList((prev) => prev.filter((c) => c.id !== couponId));
-        setStatusMsg({
+        notifyStatus({
           type: "success",
           text: `Coupon "${couponCode}" deleted/disabled successfully.`,
         });
       } else {
         const err = await res.json().catch(() => ({ detail: "Failed to delete coupon" }));
-        setStatusMsg({ type: "error", text: err.detail || "Failed to delete coupon." });
+        notifyStatus({ type: "error", text: err.detail || "Failed to delete coupon." });
       }
     } catch (e: any) {
-      setStatusMsg({ type: "error", text: e.message || "Failed to delete coupon." });
+      notifyStatus({ type: "error", text: e.message || "Failed to delete coupon." });
+    }
+  };
+
+  // Load All Promotional Banners
+  const loadBanners = async () => {
+    setIsLoadingBanners(true);
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/admin/promotions/banners`, {
+        headers: getAdminHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setBannerList(data);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsLoadingBanners(false);
+    }
+  };
+
+  // Toggle Banner Active Status
+  const handleToggleBannerActive = async (bannerId: string, currentStatus: boolean) => {
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/admin/promotions/banners/${bannerId}`, {
+        method: "PATCH",
+        headers: getAdminHeaders(),
+        body: JSON.stringify({ is_active: !currentStatus }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setBannerList((prev) => prev.map((b) => (b.id === bannerId ? updated : b)));
+        notifyStatus({
+          type: "success",
+          text: `Banner "${updated.title}" marked as ${updated.is_active ? "ACTIVE" : "INACTIVE"}.`,
+        });
+      } else {
+        const err = await res.json().catch(() => ({ detail: "Failed to update banner" }));
+        notifyStatus({ type: "error", text: err.detail || "Failed to update banner." });
+      }
+    } catch (e: any) {
+      notifyStatus({ type: "error", text: e.message || "Failed to update banner." });
+    }
+  };
+
+  // Delete Banner
+  const handleDeleteBanner = async (bannerId: string, bannerTitle: string) => {
+    if (!confirm(`Are you sure you want to delete banner "${bannerTitle}"?`)) return;
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/admin/promotions/banners/${bannerId}`, {
+        method: "DELETE",
+        headers: getAdminHeaders(),
+      });
+      if (res.ok) {
+        setBannerList((prev) => prev.filter((b) => b.id !== bannerId));
+        notifyStatus({
+          type: "success",
+          text: `Banner "${bannerTitle}" deleted successfully.`,
+        });
+      } else {
+        const err = await res.json().catch(() => ({ detail: "Failed to delete banner" }));
+        notifyStatus({ type: "error", text: err.detail || "Failed to delete banner." });
+      }
+    } catch (e: any) {
+      notifyStatus({ type: "error", text: e.message || "Failed to delete banner." });
+    }
+  };
+
+  // Export Live Test Leaderboard to CSV
+  const handleExportLeaderboardCsv = async (examId: string, title: string) => {
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/admin/exams/${examId}/leaderboard-csv`, {
+        headers: getAdminHeaders(),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: "Failed to export leaderboard CSV" }));
+        throw new Error(err.detail || "Failed to export leaderboard CSV");
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const safeTitle = title.toLowerCase().replace(/[^a-z0-9_-]/g, "_");
+      a.download = `${safeTitle}_leaderboard.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      notifyStatus({
+        type: "success",
+        text: `Leaderboard CSV for "${title}" downloaded successfully.`,
+      });
+    } catch (err: any) {
+      notifyStatus({
+        type: "error",
+        text: err.message || "Failed to export leaderboard CSV.",
+      });
+    }
+  };
+
+  // Bulk Assign Batch to Selected Users
+  const handleBulkAssignBatch = async () => {
+    if (selectedUserIds.size === 0) {
+      notifyStatus({ type: "error", text: "Please select at least one aspirant." });
+      return;
+    }
+    const cleanBatch = bulkBatchName.trim();
+    if (!cleanBatch) {
+      notifyStatus({ type: "error", text: "Please enter a batch name (e.g., 'WBCS 2026 Achievers')." });
+      return;
+    }
+
+    setIsAssigningBulkBatch(true);
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/admin/users/bulk-batch`, {
+        method: "POST",
+        headers: getAdminHeaders(),
+        body: JSON.stringify({
+          user_ids: Array.from(selectedUserIds),
+          batch_name: cleanBatch,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setUserList((prev) =>
+          prev.map((u) => (selectedUserIds.has(u.id) ? { ...u, batch_name: cleanBatch } : u))
+        );
+        setSelectedUserIds(new Set());
+        setBulkBatchName("");
+        notifyStatus({
+          type: "success",
+          text: `Successfully assigned ${data.updated_count} aspirants to batch "${cleanBatch}"!`,
+        });
+      } else {
+        const err = await res.json().catch(() => ({ detail: "Failed to assign batch" }));
+        notifyStatus({ type: "error", text: err.detail || "Failed to assign batch." });
+      }
+    } catch (e: any) {
+      notifyStatus({ type: "error", text: e.message || "Failed to assign batch." });
+    } finally {
+      setIsAssigningBulkBatch(false);
+    }
+  };
+
+  const toggleSelectUser = (id: string) => {
+    setSelectedUserIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllUsers = (usersToSelect: AdminUser[]) => {
+    if (selectedUserIds.size === usersToSelect.length && usersToSelect.length > 0) {
+      setSelectedUserIds(new Set());
+    } else {
+      setSelectedUserIds(new Set(usersToSelect.map((u) => u.id)));
     }
   };
 
@@ -324,7 +515,7 @@ export default function ProtectedAdminPage() {
       if (res.ok) {
         const updatedUser = await res.json();
         setUserList((prev) => prev.map((u) => (u.id === userId ? updatedUser : u)));
-        setStatusMsg({
+        notifyStatus({
           type: "success",
           text: `Updated aspirant ${field.replace("_", " ")} to "${value}" successfully!`,
         });
@@ -332,7 +523,7 @@ export default function ProtectedAdminPage() {
         await loadUsers();
       }
     } catch (err: any) {
-      setStatusMsg({ type: "error", text: "Failed to update user settings." });
+      notifyStatus({ type: "error", text: "Failed to update user settings." });
       await loadUsers();
     }
   };
@@ -346,7 +537,7 @@ export default function ProtectedAdminPage() {
     if (!input) return;
     const amount = parseInt(input, 10);
     if (isNaN(amount) || amount === 0) {
-      setStatusMsg({ type: "error", text: "Please enter a valid non-zero credit integer." });
+      notifyStatus({ type: "error", text: "Please enter a valid non-zero credit integer." });
       return;
     }
     const description =
@@ -365,13 +556,13 @@ export default function ProtectedAdminPage() {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.detail || "Failed to adjust credits.");
       }
-      setStatusMsg({
+      notifyStatus({
         type: "success",
         text: `Successfully ${amount > 0 ? "added" : "deducted"} ${Math.abs(amount)} credits for ${user.full_name || user.email}!`,
       });
       loadUsers();
     } catch (err: any) {
-      setStatusMsg({ type: "error", text: err.message || "Failed to adjust credits." });
+      notifyStatus({ type: "error", text: err.message || "Failed to adjust credits." });
     }
   };
 
@@ -393,7 +584,7 @@ export default function ProtectedAdminPage() {
         if (inspectingUser?.id === user.id) {
           setInspectingUser(updated);
         }
-        setStatusMsg({
+        notifyStatus({
           type: "success",
           text: `Account for ${user.full_name || user.email} is now ${targetActive ? "ACTIVE" : "SUSPENDED"}.`,
         });
@@ -402,7 +593,7 @@ export default function ProtectedAdminPage() {
         throw new Error(err.detail || `Failed to ${actionText} user account.`);
       }
     } catch (err: any) {
-      setStatusMsg({ type: "error", text: err.message || "Failed to update account status." });
+      notifyStatus({ type: "error", text: err.message || "Failed to update account status." });
       loadUsers();
     }
   };
@@ -464,7 +655,7 @@ export default function ProtectedAdminPage() {
         )
       );
 
-      setStatusMsg({
+      notifyStatus({
         type: "success",
         text: targetPublished
           ? `Mock test "${exam.title_en}" is now LIVE! Students can attempt this exam.`
@@ -474,7 +665,7 @@ export default function ProtectedAdminPage() {
       setExamList((prev) =>
         prev.map((e) => (e.id === exam.id ? { ...e, is_published: exam.is_published } : e))
       );
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || "Failed to toggle exam live status.",
       });
@@ -500,7 +691,7 @@ export default function ProtectedAdminPage() {
         )
       );
 
-      setStatusMsg({
+      notifyStatus({
         type: "success",
         text: targetFeatured
           ? `Mock test "${exam.title_en}" is now featured on the Front Page ⭐`
@@ -510,7 +701,7 @@ export default function ProtectedAdminPage() {
       setExamList((prev) =>
         prev.map((e) => (e.id === exam.id ? { ...e, is_featured: exam.is_featured } : e))
       );
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || "Failed to update featured status.",
       });
@@ -523,17 +714,24 @@ export default function ProtectedAdminPage() {
   const handleDeleteExam = async (examId: string, title: string) => {
     if (!confirm(`Are you sure you want to delete mock test "${title}"?`)) return;
     try {
-      const res = await fetch(`${getApiBaseUrl()}/admin/exams/${examId}`, {
+      const res = await fetch(`${getApiBaseUrl()}/admin/exams/${examId}?force=true`, {
         method: "DELETE",
         headers: getAdminHeaders(),
       });
+
       if (res.ok || res.status === 204) {
         setExamList((prev) => prev.filter((e) => e.id !== examId));
-        setStatusMsg({ type: "success", text: `Mock test "${title}" deleted.` });
+        notifyStatus({ type: "success", text: `Mock test "${title}" deleted successfully.` });
         await loadExams();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        notifyStatus({
+          type: "error",
+          text: errData.detail || "Server rejected exam deletion.",
+        });
       }
-    } catch (err) {
-      setStatusMsg({ type: "error", text: "Failed to delete exam." });
+    } catch (err: any) {
+      notifyStatus({ type: "error", text: err.message || "Failed to delete exam." });
     }
   };
 
@@ -554,12 +752,12 @@ export default function ProtectedAdminPage() {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-      setStatusMsg({
+      notifyStatus({
         type: "success",
         text: `Exported questions for "${title}" to CSV.`,
       });
     } catch (err: any) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || "Failed to export CSV.",
       });
@@ -630,7 +828,7 @@ export default function ProtectedAdminPage() {
 
       setEditorMode("EDIT");
     } catch (e: any) {
-      setStatusMsg({ type: "error", text: e.message || "Failed to load exam for editing." });
+      notifyStatus({ type: "error", text: e.message || "Failed to load exam for editing." });
     }
   };
 
@@ -742,7 +940,7 @@ export default function ProtectedAdminPage() {
           onSaveSuccess={(createdOrUpdatedExam) => {
             setEditorMode("CATALOG");
             setSelectedExamForEdit(null);
-            setStatusMsg({
+            notifyStatus({
               type: "success",
               text: `Mock test "${createdOrUpdatedExam.title_en}" saved successfully (${
                 createdOrUpdatedExam.is_published ? "LIVE" : "DRAFT"
@@ -804,7 +1002,7 @@ export default function ProtectedAdminPage() {
               }`}
             >
               <Tag className="w-4 h-4" />
-              <span>Promo Coupons ({couponList.length})</span>
+              <span>Promos &amp; Banners ({couponList.length + bannerList.length})</span>
             </button>
           </div>
 
@@ -836,7 +1034,7 @@ export default function ProtectedAdminPage() {
 
           {/* TAB 0: BUSINESS OVERVIEW & ANALYTICS */}
           {activeTab === "ANALYTICS" && (
-            <BusinessAnalyticsDashboard onNotify={(msg) => setStatusMsg(msg)} />
+            <BusinessAnalyticsDashboard onNotify={(msg) => notifyStatus(msg)} />
           )}
 
           {/* TAB 1: MOCK TESTS CATALOG & QUICK CONTROLS */}
@@ -906,6 +1104,16 @@ export default function ProtectedAdminPage() {
                   >
                     <Tag className="w-4 h-4 text-slate-600" />
                     <span>Manage Exam Tags</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsManageTopicsModalOpen(true)}
+                    className="text-xs font-black bg-slate-100 hover:bg-slate-200 text-slate-800 border-2 border-slate-300 shadow-xs px-3.5 py-1.5 rounded-xl flex items-center space-x-1.5 transition-all cursor-pointer"
+                    title="Manage and organize mock test topics and chapters"
+                  >
+                    <Layers className="w-4 h-4 text-slate-600" />
+                    <span>Manage Topics</span>
                   </button>
 
                   <button
@@ -1139,6 +1347,18 @@ export default function ProtectedAdminPage() {
                                 </button>
                               )}
 
+                              {exam.is_scheduled_event && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleExportLeaderboardCsv(exam.id, exam.title_en)}
+                                  className="text-xs px-2.5 py-1.5 font-bold text-amber-900 hover:text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg shadow-2xs flex items-center space-x-1 transition-colors cursor-pointer"
+                                  title="Export ranked student leaderboard to CSV"
+                                >
+                                  <Trophy className="w-3.5 h-3.5 text-amber-600" />
+                                  <span>Ranks</span>
+                                </button>
+                              )}
+
                               <button
                                 type="button"
                                 onClick={() => handleExportExamCsv(exam.id, exam.title_en)}
@@ -1327,6 +1547,47 @@ export default function ProtectedAdminPage() {
                   </div>
                 </div>
 
+                {/* Bulk Batch Assignment Bar */}
+                {selectedUserIds.size > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-indigo-50 border border-indigo-200 rounded-xl animate-in fade-in duration-150">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-black">
+                        {selectedUserIds.size}
+                      </span>
+                      <span className="text-xs font-bold text-indigo-950">
+                        {selectedUserIds.size === 1 ? "1 aspirant selected" : `${selectedUserIds.size} aspirants selected`}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center space-x-2 flex-wrap">
+                      <input
+                        type="text"
+                        placeholder="e.g. WBCS 2026 Achievers"
+                        value={bulkBatchName}
+                        onChange={(e) => setBulkBatchName(e.target.value)}
+                        className="px-3 py-1.5 text-xs bg-white border border-indigo-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-600 w-52"
+                      />
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={handleBulkAssignBatch}
+                        disabled={isAssigningBulkBatch || !bulkBatchName.trim()}
+                        className="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
+                      >
+                        <UserCheck className="w-3.5 h-3.5 mr-1" />
+                        <span>{isAssigningBulkBatch ? "Assigning..." : "Assign Batch"}</span>
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedUserIds(new Set())}
+                        className="text-xs text-slate-500 hover:text-slate-800 px-2 py-1 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {isLoadingUsers ? (
                   <div className="p-8 text-center text-xs text-slate-400">Loading aspirants and telemetry...</div>
                 ) : filteredUsers.length === 0 ? (
@@ -1338,6 +1599,15 @@ export default function ProtectedAdminPage() {
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
                         <tr>
+                          <th className="p-3 w-8 text-center">
+                            <input
+                              type="checkbox"
+                              checked={selectedUserIds.size === filteredUsers.length && filteredUsers.length > 0}
+                              onChange={() => toggleSelectAllUsers(filteredUsers)}
+                              className="rounded text-indigo-600 cursor-pointer"
+                              title="Select / deselect all"
+                            />
+                          </th>
                           <th className="p-3">Aspirant / Email</th>
                           <th className="p-3">Phone (Lead)</th>
                           <th className="p-3">Last Login (IST)</th>
@@ -1354,6 +1624,14 @@ export default function ProtectedAdminPage() {
                       <tbody className="divide-y divide-slate-100">
                         {filteredUsers.map((user) => (
                           <tr key={user.id} className="hover:bg-slate-50">
+                            <td className="p-3 w-8 text-center">
+                              <input
+                                type="checkbox"
+                                checked={selectedUserIds.has(user.id)}
+                                onChange={() => toggleSelectUser(user.id)}
+                                className="rounded text-indigo-600 cursor-pointer"
+                              />
+                            </td>
                             <td className="p-3">
                               <span className="font-bold text-slate-900 block">
                                 {user.full_name || "Aspirant"}
@@ -1672,154 +1950,340 @@ export default function ProtectedAdminPage() {
             </div>
           )}
 
-          {/* TAB 3: PROMOTIONAL COUPONS & CREDIT VOUCHERS */}
+          {/* TAB 3: PROMOTIONS (COUPONS & ANNOUNCEMENT BANNERS) */}
           {activeTab === "COUPONS" && (
-            <Card className="p-6 space-y-4 bg-white rounded-2xl border border-slate-200">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                <div>
-                  <div className="flex items-center space-x-2">
-                    <Tag className="w-5 h-5 text-indigo-600" />
-                    <h2 className="text-sm font-bold text-slate-900">
-                      Promotional Coupons &amp; Credit Vouchers ({couponList.length})
-                    </h2>
+            <div className="space-y-4">
+              {/* Sub-Tab Navigation */}
+              <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+                <button
+                  type="button"
+                  onClick={() => setPromoTab("COUPONS")}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all cursor-pointer ${
+                    promoTab === "COUPONS"
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+                  }`}
+                >
+                  <Tag className="w-4 h-4" />
+                  <span>Promo Coupons &amp; Vouchers ({couponList.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPromoTab("BANNERS")}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all cursor-pointer ${
+                    promoTab === "BANNERS"
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200"
+                  }`}
+                >
+                  <Megaphone className="w-4 h-4" />
+                  <span>Homepage Announcement Banners ({bannerList.length})</span>
+                </button>
+              </div>
+
+              {promoTab === "COUPONS" && (
+                <Card className="p-6 space-y-4 bg-white rounded-2xl border border-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                      <div className="flex items-center space-x-2">
+                        <Tag className="w-5 h-5 text-indigo-600" />
+                        <h2 className="text-sm font-bold text-slate-900">
+                          Promotional Coupons &amp; Credit Vouchers ({couponList.length})
+                        </h2>
+                      </div>
+                      <p className="text-xs text-slate-500 pt-0.5">
+                        Generate discount codes and free mock credit vouchers for student acquisition campaigns
+                      </p>
+                    </div>
+
+                    <div className="flex items-center space-x-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => setIsCreateCouponModalOpen(true)}
+                        className="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
+                      >
+                        <Plus className="w-3.5 h-3.5 mr-1" />
+                        Create New Coupon
+                      </Button>
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 pt-0.5">
-                    Generate discount codes and free mock credit vouchers for student acquisition campaigns
-                  </p>
-                </div>
 
-                <div className="flex items-center space-x-2">
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => setIsCreateCouponModalOpen(true)}
-                    className="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" />
-                    Create New Coupon
-                  </Button>
-                </div>
-              </div>
+                  {/* Summary Stats */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-600">Total Coupons</span>
+                      <span className="text-base font-black text-slate-900">{couponList.length}</span>
+                    </div>
+                    <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl flex items-center justify-between">
+                      <span className="text-xs font-bold text-emerald-800">Active Coupons</span>
+                      <span className="text-base font-black text-emerald-700">
+                        {couponList.filter((c) => c.is_active).length}
+                      </span>
+                    </div>
+                    <div className="bg-indigo-50 border border-indigo-200 p-3 rounded-xl flex items-center justify-between">
+                      <span className="text-xs font-bold text-indigo-800">Total Redemptions</span>
+                      <span className="text-base font-black text-indigo-700">
+                        {couponList.reduce((acc, c) => acc + (c.times_used || 0), 0)}
+                      </span>
+                    </div>
+                  </div>
 
-              {/* Summary Stats */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-600">Total Coupons</span>
-                  <span className="text-base font-black text-slate-900">{couponList.length}</span>
-                </div>
-                <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-800">Active Coupons</span>
-                  <span className="text-base font-black text-emerald-700">
-                    {couponList.filter((c) => c.is_active).length}
-                  </span>
-                </div>
-                <div className="bg-indigo-50 border border-indigo-200 p-3 rounded-xl flex items-center justify-between">
-                  <span className="text-xs font-bold text-indigo-800">Total Redemptions</span>
-                  <span className="text-base font-black text-indigo-700">
-                    {couponList.reduce((acc, c) => acc + (c.times_used || 0), 0)}
-                  </span>
-                </div>
-              </div>
-
-              {isLoadingCoupons ? (
-                <div className="py-12 text-center text-xs text-slate-500">
-                  Loading promotional coupons...
-                </div>
-              ) : couponList.length === 0 ? (
-                <div className="py-12 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 space-y-3">
-                  <Tag className="w-8 h-8 text-slate-400 mx-auto" />
-                  <p className="text-xs font-bold text-slate-600">No promotional coupons created yet</p>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => setIsCreateCouponModalOpen(true)}
-                    className="text-xs font-bold bg-indigo-600 hover:bg-indigo-700"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" />
-                    Create First Coupon
-                  </Button>
-                </div>
-              ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[10px]">
-                      <tr>
-                        <th className="p-3">Coupon Code</th>
-                        <th className="p-3">Description</th>
-                        <th className="p-3">Benefit</th>
-                        <th className="p-3 text-center">Redemptions</th>
-                        <th className="p-3">Valid Until</th>
-                        <th className="p-3 text-center">Status</th>
-                        <th className="p-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {couponList.map((c) => (
-                        <tr key={c.id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="p-3">
-                            <span className="font-mono font-extrabold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200 text-xs">
-                              {c.code}
-                            </span>
-                          </td>
-                          <td className="p-3 text-slate-600 max-w-xs truncate">
-                            {c.description || "—"}
-                          </td>
-                          <td className="p-3">
-                            {c.discount_type === "FREE_CREDITS" ? (
-                              <Badge variant="warning" size="sm" className="font-bold">
-                                +{c.credit_bonus} Free Credits
-                              </Badge>
-                            ) : c.discount_type === "PERCENTAGE" ? (
-                              <Badge variant="info" size="sm" className="font-bold">
-                                {c.discount_value}% Discount
-                              </Badge>
-                            ) : (
-                              <Badge variant="info" size="sm" className="font-bold">
-                                ₹{c.discount_value} Flat Off
-                              </Badge>
-                            )}
-                          </td>
-                          <td className="p-3 text-center font-bold text-slate-700">
-                            {c.times_used} / {c.usage_limit_total ? c.usage_limit_total : "∞"}
-                          </td>
-                          <td className="p-3 text-slate-500 whitespace-nowrap text-[11px]">
-                            {new Date(c.valid_until).toLocaleDateString("en-IN", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
-                          </td>
-                          <td className="p-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleCouponActive(c.id, c.is_active)}
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer border transition-colors ${
-                                c.is_active
-                                  ? "bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200"
-                                  : "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200"
-                              }`}
-                              title="Click to toggle status"
-                            >
-                              {c.is_active ? "ACTIVE" : "INACTIVE"}
-                            </button>
-                          </td>
-                          <td className="p-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteCoupon(c.id, c.code)}
-                              className="text-slate-400 hover:text-red-600 transition-colors p-1"
-                              title="Delete/disable coupon"
-                            >
-                              <Trash2 className="w-4 h-4 inline" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                  {isLoadingCoupons ? (
+                    <div className="py-12 text-center text-xs text-slate-500">
+                      Loading promotional coupons...
+                    </div>
+                  ) : couponList.length === 0 ? (
+                    <div className="py-12 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 space-y-3">
+                      <Tag className="w-8 h-8 text-slate-400 mx-auto" />
+                      <p className="text-xs font-bold text-slate-600">No promotional coupons created yet</p>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => setIsCreateCouponModalOpen(true)}
+                        className="text-xs font-bold bg-indigo-600 hover:bg-indigo-700"
+                      >
+                        <Plus className="w-3.5 h-3.5 mr-1" />
+                        Create First Coupon
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[10px]">
+                          <tr>
+                            <th className="p-3">Coupon Code</th>
+                            <th className="p-3">Description</th>
+                            <th className="p-3">Benefit</th>
+                            <th className="p-3 text-center">Redemptions</th>
+                            <th className="p-3">Valid Until</th>
+                            <th className="p-3 text-center">Status</th>
+                            <th className="p-3 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {couponList.map((c) => (
+                            <tr key={c.id} className="hover:bg-slate-50/50 transition-colors">
+                              <td className="p-3">
+                                <span className="font-mono font-extrabold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200 text-xs">
+                                  {c.code}
+                                </span>
+                              </td>
+                              <td className="p-3 text-slate-600 max-w-xs truncate">
+                                {c.description || "—"}
+                              </td>
+                              <td className="p-3">
+                                {c.discount_type === "FREE_CREDITS" ? (
+                                  <Badge variant="warning" size="sm" className="font-bold">
+                                    +{c.credit_bonus} Free Credits
+                                  </Badge>
+                                ) : c.discount_type === "PERCENTAGE" ? (
+                                  <Badge variant="info" size="sm" className="font-bold">
+                                    {c.discount_value}% Discount
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="info" size="sm" className="font-bold">
+                                    ₹{c.discount_value} Flat Off
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="p-3 text-center font-bold text-slate-700">
+                                {c.times_used} / {c.usage_limit_total ? c.usage_limit_total : "∞"}
+                              </td>
+                              <td className="p-3 text-slate-500 whitespace-nowrap text-[11px]">
+                                {new Date(c.valid_until).toLocaleDateString("en-IN", {
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                  timeZone: "Asia/Kolkata",
+                                })}
+                              </td>
+                              <td className="p-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleCouponActive(c.id, c.is_active)}
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer border transition-colors ${
+                                    c.is_active
+                                      ? "bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200"
+                                      : "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200"
+                                  }`}
+                                  title="Click to toggle status"
+                                >
+                                  {c.is_active ? "ACTIVE" : "INACTIVE"}
+                                </button>
+                              </td>
+                              <td className="p-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCoupon(c.id, c.code)}
+                                  className="text-slate-400 hover:text-red-600 transition-colors p-1"
+                                  title="Delete/disable coupon"
+                                >
+                                  <Trash2 className="w-4 h-4 inline" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
               )}
-            </Card>
+
+              {promoTab === "BANNERS" && (
+                <Card className="p-6 space-y-4 bg-white rounded-2xl border border-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                      <div className="flex items-center space-x-2">
+                        <Megaphone className="w-5 h-5 text-indigo-600" />
+                        <h2 className="text-sm font-bold text-slate-900">
+                          Homepage &amp; Catalog Announcement Banners ({bannerList.length})
+                        </h2>
+                      </div>
+                      <p className="text-xs text-slate-500 pt-0.5">
+                        Promote live exams, flash sales, discount coupons, or platform news across top ribbons
+                      </p>
+                    </div>
+
+                    <div className="flex items-center space-x-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => setIsCreateBannerModalOpen(true)}
+                        className="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
+                      >
+                        <Plus className="w-3.5 h-3.5 mr-1" />
+                        Create New Banner
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Summary Stats */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-600">Total Banners</span>
+                      <span className="text-base font-black text-slate-900">{bannerList.length}</span>
+                    </div>
+                    <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl flex items-center justify-between">
+                      <span className="text-xs font-bold text-emerald-800">Active Banners</span>
+                      <span className="text-base font-black text-emerald-700">
+                        {bannerList.filter((b) => b.is_active).length}
+                      </span>
+                    </div>
+                    <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl flex items-center justify-between">
+                      <span className="text-xs font-bold text-amber-800">Target Locations</span>
+                      <span className="text-base font-black text-amber-700">Home &bull; Catalog &bull; All</span>
+                    </div>
+                  </div>
+
+                  {isLoadingBanners ? (
+                    <div className="py-12 text-center text-xs text-slate-500">
+                      Loading announcement banners...
+                    </div>
+                  ) : bannerList.length === 0 ? (
+                    <div className="py-12 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 space-y-3">
+                      <Megaphone className="w-8 h-8 text-slate-400 mx-auto" />
+                      <p className="text-xs font-bold text-slate-600">No announcement banners created yet</p>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => setIsCreateBannerModalOpen(true)}
+                        className="text-xs font-bold bg-indigo-600 hover:bg-indigo-700"
+                      >
+                        <Plus className="w-3.5 h-3.5 mr-1" />
+                        Create First Banner
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[10px]">
+                          <tr>
+                            <th className="p-3">Banner Title</th>
+                            <th className="p-3">English Message</th>
+                            <th className="p-3">Type &amp; Style</th>
+                            <th className="p-3">Target &amp; CTA</th>
+                            <th className="p-3">Valid Window</th>
+                            <th className="p-3 text-center">Status</th>
+                            <th className="p-3 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {bannerList.map((b) => (
+                            <tr key={b.id} className="hover:bg-slate-50/50 transition-colors">
+                              <td className="p-3">
+                                <span className="font-bold text-slate-900 block">{b.title}</span>
+                                {b.coupon_code && (
+                                  <span className="font-mono text-[10px] text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200 inline-block mt-0.5 font-bold">
+                                    Code: {b.coupon_code}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-3 text-slate-600 max-w-xs truncate" title={b.message_en}>
+                                {b.message_en}
+                              </td>
+                              <td className="p-3 whitespace-nowrap">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800 mr-1.5">
+                                  {b.banner_type}
+                                </span>
+                                <span className="text-[10px] font-mono text-slate-500">
+                                  {b.theme_style}
+                                </span>
+                              </td>
+                              <td className="p-3 text-[11px] text-slate-600">
+                                <div className="font-medium text-slate-800">{b.page_target}</div>
+                                {b.cta_link && (
+                                  <a
+                                    href={b.cta_link}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-indigo-600 hover:underline text-[10px] inline-flex items-center gap-0.5 font-semibold"
+                                  >
+                                    <span>{b.cta_text_en}</span>
+                                    <span>&rarr;</span>
+                                  </a>
+                                )}
+                              </td>
+                              <td className="p-3 text-slate-500 whitespace-nowrap text-[11px]">
+                                <div>
+                                  {new Date(b.starts_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })} &ndash; {new Date(b.ends_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}
+                                </div>
+                                <div className="text-[10px] text-slate-400">Priority: {b.priority}</div>
+                              </td>
+                              <td className="p-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleBannerActive(b.id, b.is_active)}
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer border transition-colors ${
+                                    b.is_active
+                                      ? "bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200"
+                                      : "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200"
+                                  }`}
+                                  title="Click to toggle status"
+                                >
+                                  {b.is_active ? "ACTIVE" : "INACTIVE"}
+                                </button>
+                              </td>
+                              <td className="p-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteBanner(b.id, b.title)}
+                                  className="text-slate-400 hover:text-red-600 transition-colors p-1 cursor-pointer"
+                                  title="Delete banner"
+                                >
+                                  <Trash2 className="w-4 h-4 inline" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+              )}
+            </div>
           )}
         </>
       )}
@@ -2148,13 +2612,22 @@ export default function ProtectedAdminPage() {
         }}
       />
 
+      {/* Dedicated Topic / Chapter Management Modal */}
+      <ManageTopicsModal
+        isOpen={isManageTopicsModalOpen}
+        onClose={() => setIsManageTopicsModalOpen(false)}
+        onTopicsChanged={() => {
+          loadExams();
+        }}
+      />
+
       {/* AI PDF Question Extractor (GPT-4o-mini) Modal */}
       <AdminPdfExtractorModal
         isOpen={isPdfExtractorModalOpen}
         onClose={() => setIsPdfExtractorModalOpen(false)}
         examList={examList}
         onSuccess={(examId, count) => {
-          setStatusMsg({
+          notifyStatus({
             type: "success",
             text: `Successfully imported ${count} questions from PDF with verified bilingual solutions!`,
           });
@@ -2168,9 +2641,22 @@ export default function ProtectedAdminPage() {
         onClose={() => setIsCreateCouponModalOpen(false)}
         onCouponCreated={(newCoupon) => {
           setCouponList((prev) => [newCoupon, ...prev]);
-          setStatusMsg({
+          notifyStatus({
             type: "success",
             text: `Coupon "${newCoupon.code}" created and activated successfully!`,
+          });
+        }}
+      />
+
+      {/* Promotional Announcement Banner Creation Modal */}
+      <AdminBannerModal
+        isOpen={isCreateBannerModalOpen}
+        onClose={() => setIsCreateBannerModalOpen(false)}
+        onBannerCreated={(newBanner) => {
+          setBannerList((prev) => [newBanner, ...prev]);
+          notifyStatus({
+            type: "success",
+            text: `Announcement banner "${newBanner.title}" created and published successfully!`,
           });
         }}
       />
@@ -2180,7 +2666,7 @@ export default function ProtectedAdminPage() {
         isOpen={isAiSettingsModalOpen}
         onClose={() => setIsAiSettingsModalOpen(false)}
         onSaved={() => {
-          setStatusMsg({
+          notifyStatus({
             type: "success",
             text: "AI engine configuration updated and verified successfully!",
           });

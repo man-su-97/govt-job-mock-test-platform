@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { X, Tag, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { getApiBaseUrl } from "@/lib/api-client";
+import { toast } from "@/components/ui/Toast";
 
 export interface AdminCoupon {
   id: string;
@@ -96,7 +97,9 @@ export function AdminCouponModal({ isOpen, onClose, onCouponCreated }: AdminCoup
       onCouponCreated(createdCoupon);
       onClose();
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to create coupon.");
+      const msg = err.message || "Failed to create coupon.";
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setIsSubmitting(false);
     }

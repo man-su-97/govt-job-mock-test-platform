@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { X, Check, AlertCircle, HelpCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { toast } from "@/components/ui/Toast";
 import { getApiBaseUrl } from "@/lib/api-client";
 import { QuestionRow } from "./types";
 
@@ -129,11 +130,14 @@ export function SingleQuestionEditModal({
         type: "success",
         text: "✨ Successfully expanded bilingual fields with Gemini 1.5 Flash!",
       });
+      toast.success("Successfully expanded bilingual fields with AI!");
     } catch (err: any) {
+      const msg = err.message || "Failed to auto-translate question.";
       setTranslationMsg({
         type: "error",
-        text: err.message || "Failed to auto-translate question.",
+        text: msg,
       });
+      toast.error(msg);
     } finally {
       setIsTranslating(false);
     }

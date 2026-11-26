@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import {
   ChevronRight,
@@ -60,6 +60,7 @@ export const DashboardView: React.FC = () => {
   // ── Subject & Chapter Taxonomy Filter State ────────────────────────────────
   const [selectedSubject, setSelectedSubject] = useState<string>("All");
   const [selectedChapter, setSelectedChapter] = useState<string>("All");
+  const [selectedTargetExam, setSelectedTargetExam] = useState<string>("All");
   const [availableChapters, setAvailableChapters] = useState<string[]>([]);
 
   // Check login on client
@@ -136,6 +137,87 @@ export const DashboardView: React.FC = () => {
     loadExams();
   }, [loadExams]);
 
+  // Filter chapters so students only see chapters with active tests (count > 0)
+  const filteredAvailableChapters = useMemo(() => {
+    if (availableChapters.length === 0) return [];
+    if (exams.length > 0) {
+      const active = availableChapters.filter((chap) =>
+        exams.some((e) => {
+          const ch = (e.chapter || "").toLowerCase().trim();
+          const tEn = (e.title_en || "").toLowerCase();
+          return ch === chap.toLowerCase().trim() || tEn.includes(chap.toLowerCase().trim());
+        })
+      );
+      if (active.length > 0) return active;
+    }
+    return availableChapters;
+  }, [availableChapters, exams]);
+
+  // Curate displayed exams for the homepage:
+  // When in default view ("All Subjects"), ensure multi-subject diversity (Math, Reasoning, English, GK)
+  // and limit to a tight, balanced 4 cards (2x2 grid) so mobile users aren't overwhelmed by repetitive cards.
+  const displayedExams = useMemo(() => {
+    if (exams.length === 0) return [];
+
+    if (selectedTargetExam !== "All") {
+      const targetLower = selectedTargetExam.toLowerCase();
+      const filtered = exams.filter((e) => {
+        const matchSuitable = e.suitable_for?.some((s) => s.toLowerCase().includes(targetLower));
+        const matchCat =
+          e.categories?.some(
+            (c) =>
+              c.name_en?.toLowerCase().includes(targetLower) ||
+              c.name_bn?.toLowerCase().includes(targetLower)
+          ) || e.category?.name_en?.toLowerCase().includes(targetLower);
+        const matchTitle =
+          e.title_en?.toLowerCase().includes(targetLower) ||
+          e.title_bn?.toLowerCase().includes(targetLower);
+        return matchSuitable || matchCat || matchTitle;
+      });
+      return filtered.slice(0, 6);
+    }
+
+    const isDefaultView = selectedSubject === "All" && selectedChapter === "All" && selectedTargetExam === "All";
+    if (!isDefaultView) {
+      // When filtered by specific subject or chapter, show up to 6 cards
+      return exams.slice(0, 6);
+    }
+
+    // Default view: Group by subject to round-robin select diverse subjects
+    const subjectMap = new Map<string, typeof exams>();
+    for (const exam of exams) {
+      const subj = exam.subject || "General";
+      if (!subjectMap.has(subj)) {
+        subjectMap.set(subj, []);
+      }
+      subjectMap.get(subj)!.push(exam);
+    }
+
+    const curated: typeof exams = [];
+    const subjects = Array.from(subjectMap.keys());
+    let maxLen = 0;
+    for (const list of Array.from(subjectMap.values())) {
+      if (list.length > maxLen) maxLen = list.length;
+    }
+
+    for (let i = 0; i < maxLen && curated.length < 4; i++) {
+      for (const subj of subjects) {
+        const list = subjectMap.get(subj)!;
+        if (i < list.length) {
+          curated.push(list[i]);
+          if (curated.length === 4) break;
+        }
+      }
+    }
+
+    return curated.length > 0 ? curated : exams.slice(0, 4);
+  }, [exams, selectedSubject, selectedChapter, selectedTargetExam]);
+
+  // Handler when user selects a Target Exam from the marquee strip
+  const handleSelectTargetExam = (target: string) => {
+    setSelectedTargetExam(target);
+  };
+
   // Handler when user selects a Subject
   const handleSelectSubject = (subjectKey: string) => {
     setSelectedSubject(subjectKey);
@@ -161,12 +243,15 @@ export const DashboardView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6 pb-28 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto">
+    <div className="space-y-4 sm:space-y-6 pb-6 sm:pb-8 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto">
       {/* ── 1. Main Hero Section (Introduction & Primary Actions) ────────── */}
       <HeroBanner isLoggedIn={isLoggedIn} onLogout={handleLogout} />
 
-      {/* ── 2. Independent Target Examinations Section (Clean Horizontal Exam Pill Bar) ── */}
-      <TargetExaminationsSection />
+      {/* ── 2. Independent Target Examinations Section (Clean Running Marquee Strip) ── */}
+      <TargetExaminationsSection
+        selectedTarget={selectedTargetExam}
+        onSelectTarget={handleSelectTargetExam}
+      />
 
       {/* ── Launch Bonus Activation Card for Fresh Signups (0 Completed Attempts) ── */}
       {isLoggedIn && (!summary?.recent_attempts || summary.recent_attempts.length === 0) && !isActivationDismissed && (
@@ -380,7 +465,7 @@ export const DashboardView: React.FC = () => {
       <SubjectFilter
         selectedSubject={selectedSubject}
         selectedChapter={selectedChapter}
-        availableChapters={availableChapters}
+        availableChapters={filteredAvailableChapters}
         onSelectSubject={handleSelectSubject}
         onSelectChapter={handleSelectChapter}
       />
@@ -394,10 +479,16 @@ export const DashboardView: React.FC = () => {
                 ? `${selectedChapter} Tests`
                 : selectedSubject !== "All"
                 ? `${selectedSubject} Practice Tests`
+                : selectedTargetExam !== "All"
+                ? `${selectedTargetExam} Tests`
                 : "Featured Mock Tests"}
             </h2>
-            <p className="text-[11px] md:text-xs text-slate-500">
-              {exams.length} test{exams.length === 1 ? "" : "s"} found for your preparation
+            <p className="text-[11px] md:text-xs text-slate-500 font-medium">
+              {selectedTargetExam !== "All"
+                ? `Showing ${displayedExams.length} tests matching ${selectedTargetExam}`
+                : selectedSubject === "All"
+                ? `Showing top 4 curated tests across subjects`
+                : `Showing ${displayedExams.length} tests in ${selectedSubject}`}
             </p>
           </div>
           <Link
@@ -416,17 +507,21 @@ export const DashboardView: React.FC = () => {
               <div key={i} className="h-64 bg-slate-100 rounded-2xl animate-pulse" />
             ))}
           </div>
-        ) : exams.length === 0 ? (
+        ) : displayedExams.length === 0 ? (
           <Card className="p-6 text-center space-y-2 bg-white">
             <p className="text-sm font-bold text-slate-800">No mock tests found</p>
             <p className="text-xs text-slate-500 max-w-xs mx-auto">
-              No exams currently match {selectedSubject} {selectedChapter !== "All" ? `> ${selectedChapter}` : ""}.
-              Try selecting another subject or reset the filter.
+              No exams currently match {selectedTargetExam !== "All" ? selectedTargetExam : selectedSubject}{" "}
+              {selectedChapter !== "All" ? `> ${selectedChapter}` : ""}.
+              Try selecting another exam or reset the filter.
             </p>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => handleSelectSubject("All")}
+              onClick={() => {
+                handleSelectSubject("All");
+                setSelectedTargetExam("All");
+              }}
               className="text-xs font-bold min-h-[36px] mt-1"
             >
               Show All Tests
@@ -434,7 +529,7 @@ export const DashboardView: React.FC = () => {
           </Card>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 auto-rows-fr items-stretch" data-testid="exams-list-container">
-            {exams.map((exam) => (
+            {displayedExams.map((exam) => (
               <ExamCard key={exam.id} exam={exam} />
             ))}
           </div>

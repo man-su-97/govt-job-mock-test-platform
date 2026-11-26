@@ -60,7 +60,16 @@ input:-webkit-autofill:focus {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-/* ── Infinite Seamless Marquee Animation for Target Examinations ──── */
+/* ── Infinite Seamless Right-to-Left Marquee for Target Examinations ──── */
+@keyframes marquee-rtl {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
 @keyframes marquee-infinite {
   0% {
     transform: translate3d(0, 0, 0);
@@ -70,6 +79,13 @@ input:-webkit-autofill:focus {
   }
 }
 
+.animate-marquee-rtl {
+  display: flex;
+  width: max-content;
+  animation: marquee-rtl 30s linear infinite;
+  will-change: transform;
+}
+
 .animate-marquee-infinite {
   display: flex;
   width: max-content;
@@ -77,7 +93,12 @@ input:-webkit-autofill:focus {
   will-change: transform;
 }
 
-/* Pause infinite marquee on hover or keyboard focus */
+/* Pause infinite marquee on hover, keyboard focus, or touch/pointer interaction */
+.marquee-container:hover .animate-marquee-rtl,
+.marquee-container:focus-within .animate-marquee-rtl,
+.animate-marquee-rtl:hover,
+.animate-marquee-rtl:focus-within,
+.animate-marquee-rtl:active,
 .marquee-container:hover .animate-marquee-infinite,
 .marquee-container:focus-within .animate-marquee-infinite,
 .animate-marquee-infinite:hover,
@@ -92,8 +113,10 @@ input:-webkit-autofill:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-marquee-rtl,
   .animate-marquee-infinite {
     animation: none !important;
+    transform: none !important;
   }
 }
 

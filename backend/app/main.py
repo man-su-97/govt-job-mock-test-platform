@@ -264,46 +264,47 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"Schema migration error: {e}")
 
-    # Seed default Admin and Demo Student accounts if not present
-    try:
-        async with async_session_factory() as db:
-            admin_res = await db.execute(
-                select(User).where(User.email == "admin@wbcs.gov.in")
-            )
-            if not admin_res.scalar_one_or_none():
-                admin_user = User(
-                    id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
-                    email="admin@wbcs.gov.in",
-                    hashed_password=hash_password("admin123"),
-                    full_name="WBPSC Exam Controller",
-                    role="ADMIN",
-                    preferred_language="en",
-                    subscription_tier="PREMIUM",
-                    batch_name="WBPSC Staff & Controllers",
+    # Seed default Admin and Demo Student accounts in non-production environments only
+    if settings.ENVIRONMENT.lower() != "production":
+        try:
+            async with async_session_factory() as db:
+                admin_res = await db.execute(
+                    select(User).where(User.email == "admin@wbcs.gov.in")
                 )
-                db.add(admin_user)
-                await db.commit()
-                print("Seeded Admin: admin@wbcs.gov.in")
+                if not admin_res.scalar_one_or_none():
+                    admin_user = User(
+                        id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
+                        email="admin@wbcs.gov.in",
+                        hashed_password=hash_password("admin123"),
+                        full_name="WBPSC Exam Controller",
+                        role="ADMIN",
+                        preferred_language="en",
+                        subscription_tier="PREMIUM",
+                        batch_name="WBPSC Staff & Controllers",
+                    )
+                    db.add(admin_user)
+                    await db.commit()
+                    print("Seeded Admin: admin@wbcs.gov.in")
 
-            student_res = await db.execute(
-                select(User).where(User.email == "student@wbcsaspirant.in")
-            )
-            if not student_res.scalar_one_or_none():
-                student_user = User(
-                    id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
-                    email="student@wbcsaspirant.in",
-                    hashed_password=hash_password("password123"),
-                    full_name="Demo Aspirant",
-                    role="STUDENT",
-                    preferred_language="en",
-                    subscription_tier="FREE",
-                    batch_name="WBCS 2025 Foundation Batch",
+                student_res = await db.execute(
+                    select(User).where(User.email == "student@wbcsaspirant.in")
                 )
-                db.add(student_user)
-                await db.commit()
-                print("Seeded Demo Student: student@wbcsaspirant.in")
-    except Exception as e:
-        print(f"Initial user seed error: {e}")
+                if not student_res.scalar_one_or_none():
+                    student_user = User(
+                        id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
+                        email="student@wbcsaspirant.in",
+                        hashed_password=hash_password("password123"),
+                        full_name="Demo Aspirant",
+                        role="STUDENT",
+                        preferred_language="en",
+                        subscription_tier="FREE",
+                        batch_name="WBCS 2025 Foundation Batch",
+                    )
+                    db.add(student_user)
+                    await db.commit()
+                    print("Seeded Demo Student: student@wbcsaspirant.in")
+        except Exception as e:
+            print(f"Initial user seed error: {e}")
 
     # Start persistent database queue worker (poll interval = 10s)
     worker_task = asyncio.create_task(run_exam_queue_worker(poll_interval=10))
@@ -324,10 +325,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS setup for mobile and web clients (supports localhost, LAN IPs, and mobile devices)
+# CORS setup configured via BACKEND_CORS_ORIGINS environment variable
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"^https?://.*",
+    allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

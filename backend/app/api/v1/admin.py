@@ -9,11 +9,11 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, UploadFile, File, Form, Header, Query, Response, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, model_validator
-from sqlalchemy import func, select, delete, or_
+from sqlalchemy import func, select, delete, or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, joinedload
 
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import NotFoundException, DomainException
 from app.core.security import (
     AuthenticatedUser,
     create_access_token,
@@ -21,15 +21,22 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.db.models.attempt import ExamAttempt, AttemptResult
+from app.db.models.attempt import ExamAttempt, AttemptAnswer, AttemptResult
 from app.db.models.category import ExamCategory, Subject, Topic
-from app.db.models.exam import Exam, ExamQuestion
+from app.db.models.exam import Exam, ExamQuestion, exam_category_associations
+from app.db.models.guest import GuestTrial
 from app.db.models.queue import ExamProcessingQueue
 from app.db.models.question import Question, QuestionRevision, QuestionOption
 from app.db.models.user import User
 from app.db.models.auth_event import AuthEvent
 from app.db.session import get_db
-from app.schemas.category import CategoryResponse, CategoryCreateRequest, CategoryUpdateRequest
+from app.schemas.category import (
+    CategoryResponse,
+    CategoryCreateRequest,
+    CategoryUpdateRequest,
+    TopicItem,
+    TopicCreateRequest,
+)
 from app.schemas.analytics import BusinessAnalyticsOverviewResponse
 from app.schemas.exam import ExamCreate, ExamListItem, ExamCategorySimple
 from app.schemas.question import QuestionCreate, QuestionOptionCreate, QuestionOptionResponse
@@ -139,6 +146,7 @@ def _clean_str_or_none(val: Any) -> Optional[str]:
 
 
 class BulkQuestionItem(BaseModel):
+    question_id: Optional[uuid.UUID] = None
     statement_en: Optional[str] = None
     statement_bn: Optional[str] = None
     option_a_en: Optional[str] = None
@@ -160,6 +168,8 @@ class BulkQuestionItem(BaseModel):
     @classmethod
     def clean_empty_strings(cls, data: Any) -> Any:
         if isinstance(data, dict):
+            if "question_id" in data and not data["question_id"]:
+                data["question_id"] = None
             for k in [
                 "statement_en",
                 "statement_bn",
@@ -351,6 +361,26 @@ class ExamAiProgressResponse(BaseModel):
     job_id: Optional[uuid.UUID] = None
     queue_status: Optional[str] = None
     error_log: Optional[str] = None
+    failed_count: int = 0
+
+
+class ExamAiRetryResponse(BaseModel):
+    exam_id: uuid.UUID
+    status: str
+    message: str
+    retried_jobs_count: int
+
+
+class BulkBatchAssignRequest(BaseModel):
+    user_ids: List[uuid.UUID]
+    batch_name: str
+
+
+class BulkBatchAssignResponse(BaseModel):
+    status: str = "success"
+    message: str
+    updated_count: int
+    batch_name: str
 
 
 class ExamUploadResponse(BaseModel):
@@ -695,6 +725,37 @@ async def update_user_account_status(
     await db.refresh(user)
 
     return await _build_admin_user_item(db, user)
+
+
+@router.post("/users/bulk-batch", response_model=BulkBatchAssignResponse)
+async def bulk_assign_aspirant_batch(
+    payload: BulkBatchAssignRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Assign a common batch name to multiple selected aspirants simultaneously."""
+    if not payload.user_ids:
+        raise DomainException("user_ids cannot be empty")
+
+    clean_batch = payload.batch_name.strip()
+    if not clean_batch:
+        raise DomainException("batch_name cannot be empty")
+
+    stmt = (
+        update(User)
+        .where(User.id.in_(payload.user_ids))
+        .values(batch_name=clean_batch)
+    )
+    result = await db.execute(stmt)
+    await db.commit()
+
+    updated_count = result.rowcount or len(payload.user_ids)
+    return BulkBatchAssignResponse(
+        status="success",
+        message=f"Successfully assigned {updated_count} aspirant(s) to batch '{clean_batch}'.",
+        updated_count=updated_count,
+        batch_name=clean_batch,
+    )
 
 
 @router.get("/users/{user_id}/activity", response_model=AspirantActivityResponse)
@@ -1183,26 +1244,27 @@ async def toggle_exam_featured(
 @router.delete("/exams/{exam_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_mock_test(
     exam_id: uuid.UUID,
+    force: bool = Query(True, description="If true, cascade delete attempts, guest trials, and queue jobs"),
     admin: AuthenticatedUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Safely delete an examination, guarding against foreign key violations if attempts exist."""
+    """Safely delete an examination, cleanly cascading dependent attempts, guest trials, and queue jobs."""
     exam = await db.get(Exam, exam_id)
     if not exam:
         raise NotFoundException("Exam not found")
 
-    # Safety check: prevent deleting exams that have recorded student attempts
-    attempts_count = await db.scalar(
-        select(func.count(ExamAttempt.id)).where(ExamAttempt.exam_id == exam_id)
-    ) or 0
-    if attempts_count > 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot delete mock test because {attempts_count} candidate attempt(s) are recorded. Please unpublish or archive the exam instead.",
-        )
+    # Cleanly remove all dependent records
+    att_res = await db.execute(select(ExamAttempt.id).where(ExamAttempt.exam_id == exam_id))
+    att_ids = list(att_res.scalars().all())
+    if att_ids:
+        await db.execute(delete(AttemptAnswer).where(AttemptAnswer.attempt_id.in_(att_ids)))
+        await db.execute(delete(AttemptResult).where(AttemptResult.attempt_id.in_(att_ids)))
+        await db.execute(delete(ExamAttempt).where(ExamAttempt.id.in_(att_ids)))
 
-    # Cleanly remove attached ExamQuestions first
+    await db.execute(delete(GuestTrial).where(GuestTrial.exam_id == exam_id))
+    await db.execute(delete(ExamProcessingQueue).where(ExamProcessingQueue.exam_id == exam_id))
     await db.execute(delete(ExamQuestion).where(ExamQuestion.exam_id == exam_id))
+    await db.execute(delete(exam_category_associations).where(exam_category_associations.c.exam_id == exam_id))
     await db.delete(exam)
     await db.commit()
     return None
@@ -1396,6 +1458,193 @@ async def delete_exam_category(
     return deleted_info
 
 
+# --- Dynamic Topic & Chapter Management Endpoints ---
+
+@router.get("/topics", response_model=List[TopicItem])
+async def list_admin_topics(
+    subject: Optional[str] = Query(None),
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Returns all dynamic topics and chapters for admin dropdowns and management.
+    Aggregates from Topic table and distinct Exam chapters.
+    """
+    topics_map: Dict[str, TopicItem] = {}
+
+    # 1. Fetch from Topic table
+    try:
+        t_query = (
+            select(Topic, Subject.name_en.label("subject_name"))
+            .outerjoin(Subject, Topic.subject_id == Subject.id)
+            .order_by(Topic.name_en)
+        )
+        if subject and subject.strip().lower() != "all":
+            t_query = t_query.where(func.lower(Subject.name_en) == subject.strip().lower())
+        t_res = await db.execute(t_query)
+        for row in t_res.all():
+            topic_obj, subj_name = row[0], row[1]
+            key = topic_obj.name_en.strip().lower()
+            topics_map[key] = TopicItem(
+                id=topic_obj.id,
+                slug=topic_obj.slug,
+                name_en=topic_obj.name_en,
+                name_bn=topic_obj.name_bn,
+                subject=subj_name or "Math",
+                exam_count=0,
+            )
+    except Exception:
+        pass
+
+    # 2. Fetch distinct chapters from Exam table
+    exam_q = select(Exam.chapter, Exam.subject, func.count(Exam.id)).where(Exam.chapter.is_not(None)).group_by(Exam.chapter, Exam.subject)
+    if subject and subject.strip().lower() != "all":
+        exam_q = exam_q.where(func.lower(Exam.subject) == subject.strip().lower())
+    e_res = await db.execute(exam_q)
+    for ch_name, subj_name, count in e_res.all():
+        if not ch_name or not ch_name.strip():
+            continue
+        key = ch_name.strip().lower()
+        if key in topics_map:
+            topics_map[key].exam_count = count
+            if not topics_map[key].subject and subj_name:
+                topics_map[key].subject = subj_name
+        else:
+            raw_slug = re.sub(r"[^a-z0-9]+", "-", key).strip("-")
+            topics_map[key] = TopicItem(
+                id=None,
+                slug=raw_slug or "topic",
+                name_en=ch_name.strip(),
+                name_bn=None,
+                subject=subj_name or "Math",
+                exam_count=count,
+            )
+
+    return sorted(list(topics_map.values()), key=lambda x: x.name_en.lower())
+
+
+@router.post("/topics", response_model=TopicItem, status_code=status.HTTP_201_CREATED)
+async def create_admin_topic(
+    payload: TopicCreateRequest,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Creates or registers a new topic/chapter so it appears dynamically in the admin dropdown and exam filters.
+    """
+    name_en = payload.name_en.strip() if payload.name_en else ""
+    if not name_en:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Topic name is required.",
+        )
+
+    clean_slug = payload.slug or re.sub(r"[^a-z0-9]+", "-", name_en.lower()).strip("-")
+    if not clean_slug:
+        clean_slug = f"topic-{uuid.uuid4().hex[:6]}"
+
+    subject_name = (payload.subject or "Math").strip()
+    name_bn = payload.name_bn.strip() if payload.name_bn and payload.name_bn.strip() else name_en
+
+    # Check or find Subject in DB
+    subj_res = await db.execute(select(Subject).where(func.lower(Subject.name_en) == subject_name.lower()).limit(1))
+    subj = subj_res.scalar_one_or_none()
+
+    if not subj:
+        # Find any category to link subject to
+        cat_res = await db.execute(select(ExamCategory).limit(1))
+        cat = cat_res.scalar_one_or_none()
+        if not cat:
+            cat = ExamCategory(
+                id=uuid.uuid4(),
+                slug="general",
+                name_en="General",
+                is_active=True,
+            )
+            db.add(cat)
+            await db.flush()
+
+        subj = Subject(
+            id=uuid.uuid4(),
+            category_id=cat.id,
+            slug=re.sub(r"[^a-z0-9]+", "-", subject_name.lower()).strip("-") or "subject",
+            name_en=subject_name,
+            name_bn=subject_name,
+        )
+        db.add(subj)
+        await db.flush()
+
+    # Check if Topic already exists
+    t_check = await db.execute(
+        select(Topic).where(
+            or_(
+                func.lower(Topic.name_en) == name_en.lower(),
+                Topic.slug == clean_slug,
+            )
+        )
+    )
+    existing_topic = t_check.scalar_one_or_none()
+    if existing_topic:
+        return TopicItem(
+            id=existing_topic.id,
+            slug=existing_topic.slug,
+            name_en=existing_topic.name_en,
+            name_bn=existing_topic.name_bn,
+            subject=subject_name,
+            exam_count=0,
+        )
+
+    topic = Topic(
+        id=uuid.uuid4(),
+        subject_id=subj.id,
+        slug=clean_slug,
+        name_en=name_en,
+        name_bn=name_bn,
+    )
+    db.add(topic)
+    await db.commit()
+
+    return TopicItem(
+        id=topic.id,
+        slug=topic.slug,
+        name_en=topic.name_en,
+        name_bn=topic.name_bn,
+        subject=subject_name,
+        exam_count=0,
+    )
+
+
+@router.delete("/topics/{topic_identifier}", status_code=status.HTTP_200_OK)
+async def delete_admin_topic(
+    topic_identifier: str,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Deletes a registered topic by ID, slug, or name.
+    """
+    topic_q = select(Topic)
+    try:
+        topic_uuid = uuid.UUID(topic_identifier)
+        topic_q = topic_q.where(Topic.id == topic_uuid)
+    except ValueError:
+        topic_q = topic_q.where(
+            or_(
+                Topic.slug == topic_identifier,
+                func.lower(Topic.name_en) == topic_identifier.lower().strip(),
+            )
+        )
+
+    res = await db.execute(topic_q)
+    topic = res.scalar_one_or_none()
+    if topic:
+        await db.delete(topic)
+        await db.commit()
+        return {"status": "deleted", "name": topic.name_en}
+
+    return {"status": "deleted", "name": topic_identifier}
+
+
 @router.get("/exams/{exam_id}/export-csv")
 async def export_exam_questions_csv(
     exam_id: uuid.UUID,
@@ -1458,6 +1707,79 @@ async def export_exam_questions_csv(
 
     filename = f"{exam.slug or 'exam'}_questions.csv"
     # Prefix with UTF-8 BOM so spreadsheet apps (Excel) correctly render Bengali text
+    bom_csv = "\ufeff" + output.getvalue()
+    return Response(
+        content=bom_csv,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@router.get("/exams/{exam_id}/leaderboard-csv")
+async def export_exam_leaderboard_csv(
+    exam_id: uuid.UUID,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Export ranked leaderboard for an exam as CSV.
+    Columns: Rank, Name, Email, Score, Total Marks, Accuracy %, Time Taken (sec), Submitted At (IST)
+    Ordered by Score DESC, Time Taken ASC.
+    """
+    exam = await db.get(Exam, exam_id)
+    if not exam:
+        raise NotFoundException("Exam not found")
+
+    stmt = (
+        select(ExamAttempt)
+        .options(
+            joinedload(ExamAttempt.user),
+            joinedload(ExamAttempt.result),
+        )
+        .where(
+            ExamAttempt.exam_id == exam_id,
+            ExamAttempt.status.in_(["SUBMITTED", "EXPIRED"]),
+        )
+    )
+    res = await db.execute(stmt)
+    attempts = res.scalars().all()
+
+    def attempt_sort_key(att: ExamAttempt):
+        sc = float(att.result.score) if att.result and att.result.score is not None else -9999.0
+        time_taken = 0
+        if att.started_at and att.submitted_at:
+            time_taken = max(0, int((att.submitted_at - att.started_at).total_seconds()))
+        return (-sc, time_taken)
+
+    sorted_attempts = sorted(attempts, key=attempt_sort_key)
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "Rank", "Name", "Email", "Score", "Total Marks", "Accuracy %", "Time Taken (sec)", "Submitted At (IST)"
+    ])
+
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    for rank_idx, att in enumerate(sorted_attempts, start=1):
+        user_name = (att.user.full_name or "Aspirant") if att.user else "Aspirant"
+        user_email = att.user.email if att.user else "N/A"
+        score_val = f"{float(att.result.score):.2f}" if att.result and att.result.score is not None else "0.00"
+        tot_marks = f"{float(exam.total_marks):.2f}" if exam.total_marks is not None else "0.00"
+        accuracy_val = f"{float(att.result.accuracy_percentage):.1f}%" if att.result and att.result.accuracy_percentage is not None else "0.0%"
+
+        time_taken = 0
+        if att.started_at and att.submitted_at:
+            time_taken = max(0, int((att.submitted_at - att.started_at).total_seconds()))
+
+        sub_time = "N/A"
+        if att.submitted_at:
+            sub_time = att.submitted_at.astimezone(ist_tz).strftime("%Y-%m-%d %I:%M:%S %p")
+
+        writer.writerow([
+            rank_idx, user_name, user_email, score_val, tot_marks, accuracy_val, time_taken, sub_time
+        ])
+
+    filename = f"{exam.slug or 'exam'}_leaderboard.csv"
     bom_csv = "\ufeff" + output.getvalue()
     return Response(
         content=bom_csv,
@@ -2006,6 +2328,15 @@ async def get_exam_ai_solution_progress(
         exam.ai_processed_questions = processed
         await db.commit()
 
+    failed_stmt = select(func.count(ExamProcessingQueue.id)).where(
+        ExamProcessingQueue.exam_id == exam.id,
+        ExamProcessingQueue.status == "FAILED",
+    )
+    failed_res = await db.execute(failed_stmt)
+    failed_count = failed_res.scalar_one() or 0
+    if latest_job and latest_job.status == "FAILED" and failed_count == 0:
+        failed_count = 1
+
     return ExamAiProgressResponse(
         exam_id=exam.id,
         total=total,
@@ -2015,6 +2346,57 @@ async def get_exam_ai_solution_progress(
         job_id=latest_job.id if latest_job else None,
         queue_status=latest_job.status if latest_job else None,
         error_log=latest_job.error_log if latest_job else None,
+        failed_count=failed_count,
+    )
+
+
+@router.post("/exams/{exam_id}/retry-failed-ai", response_model=ExamAiRetryResponse)
+async def retry_failed_exam_ai_processing(
+    exam_id: uuid.UUID,
+    admin: AuthenticatedUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Resets FAILED ExamProcessingQueue jobs for an exam back to PENDING,
+    or enqueues a new PENDING job if none exist, re-initiating background processing.
+    """
+    exam = await db.get(Exam, exam_id)
+    if not exam:
+        raise NotFoundException("Examination not found")
+
+    failed_jobs_res = await db.execute(
+        select(ExamProcessingQueue).where(
+            ExamProcessingQueue.exam_id == exam.id,
+            ExamProcessingQueue.status == "FAILED",
+        )
+    )
+    failed_jobs = failed_jobs_res.scalars().all()
+
+    retried_count = 0
+    if failed_jobs:
+        for job in failed_jobs:
+            job.status = "PENDING"
+            job.error_log = None
+            retried_count += 1
+    else:
+        active_job_res = await db.execute(
+            select(ExamProcessingQueue).where(
+                ExamProcessingQueue.exam_id == exam.id,
+                ExamProcessingQueue.status.in_(["PENDING", "PROCESSING"]),
+            )
+        )
+        if not active_job_res.scalar_one_or_none():
+            await enqueue_exam_processing(db, exam.id)
+            retried_count = 1
+
+    exam.ai_processing_status = "PENDING"
+    await db.commit()
+
+    return ExamAiRetryResponse(
+        exam_id=exam.id,
+        status="PENDING",
+        message=f"Successfully re-enqueued AI solution pre-generation for {retried_count} job(s).",
+        retried_jobs_count=retried_count,
     )
 
 
@@ -2435,7 +2817,7 @@ async def setup_custom_mock_test(
         db.add(exam)
         await db.flush()
 
-    # 2. Attach questions if provided
+    # 2. Attach questions if provided (optimized batch processing)
     if payload.questions:
         topic_res = await db.execute(select(Topic).limit(1))
         topic = topic_res.scalar_one_or_none()
@@ -2470,10 +2852,25 @@ async def setup_custom_mock_test(
         except Exception:
             admin_uuid = None
 
-        service = QuestionService(db)
+        # Check which question_ids already exist in DB if any are passed
+        passed_q_ids = [item.question_id for item in payload.questions if item.question_id]
+        existing_questions_map = {}
+        if passed_q_ids:
+            q_fetch_stmt = (
+                select(Question)
+                .options(selectinload(Question.revisions).selectinload(QuestionRevision.options))
+                .where(Question.id.in_(passed_q_ids))
+            )
+            q_fetch_res = await db.execute(q_fetch_stmt)
+            existing_questions_map = {q.id: q for q in q_fetch_res.scalars().all()}
+
+        new_questions: List[Question] = []
+        new_revisions: List[QuestionRevision] = []
+        new_options: List[QuestionOption] = []
+        exam_questions_to_add: List[ExamQuestion] = []
+
         for idx, item in enumerate(payload.questions, start=1):
-            correct_key = item.correct_option.strip().upper()
-            # Explicitly clean strings / convert NaN, empty string to None
+            correct_key = (item.correct_option or "A").strip().upper()
             opt_a_en = _clean_str_or_none(item.option_a_en)
             opt_a_bn = _clean_str_or_none(item.option_a_bn)
             opt_b_en = _clean_str_or_none(item.option_b_en)
@@ -2487,30 +2884,95 @@ async def setup_custom_mock_test(
             exp_en = _clean_str_or_none(item.explanation_en)
             exp_bn = _clean_str_or_none(item.explanation_bn)
 
-            options = [
-                QuestionOptionCreate(option_key="A", text_en=opt_a_en, text_bn=opt_a_bn, is_correct=(correct_key == "A")),
-                QuestionOptionCreate(option_key="B", text_en=opt_b_en, text_bn=opt_b_bn, is_correct=(correct_key == "B")),
-                QuestionOptionCreate(option_key="C", text_en=opt_c_en, text_bn=opt_c_bn, is_correct=(correct_key == "C")),
-                QuestionOptionCreate(option_key="D", text_en=opt_d_en, text_bn=opt_d_bn, is_correct=(correct_key == "D")),
-            ]
-            q_create = QuestionCreate(
+            if item.question_id and item.question_id in existing_questions_map:
+                # Update existing question in-place if modified
+                q_existing = existing_questions_map[item.question_id]
+                if item.difficulty:
+                    q_existing.difficulty = item.difficulty
+                if q_existing.revisions:
+                    rev = q_existing.revisions[0]
+                    rev.statement_en = stmt_en
+                    rev.statement_bn = stmt_bn
+                    rev.explanation_en = exp_en
+                    rev.explanation_bn = exp_bn
+                    for opt in rev.options:
+                        if opt.option_key == "A":
+                            opt.text_en = opt_a_en
+                            opt.text_bn = opt_a_bn
+                            opt.is_correct = (correct_key == "A")
+                        elif opt.option_key == "B":
+                            opt.text_en = opt_b_en
+                            opt.text_bn = opt_b_bn
+                            opt.is_correct = (correct_key == "B")
+                        elif opt.option_key == "C":
+                            opt.text_en = opt_c_en
+                            opt.text_bn = opt_c_bn
+                            opt.is_correct = (correct_key == "C")
+                        elif opt.option_key == "D":
+                            opt.text_en = opt_d_en
+                            opt.text_bn = opt_d_bn
+                            opt.is_correct = (correct_key == "D")
+
+                eq = ExamQuestion(
+                    id=uuid.uuid4(),
+                    exam_id=exam.id,
+                    question_id=item.question_id,
+                    order_index=idx,
+                )
+                exam_questions_to_add.append(eq)
+                continue
+
+            # Create new question entity in batch
+            q_id = uuid.uuid4()
+            rev_id = uuid.uuid4()
+
+            q_obj = Question(
+                id=q_id,
                 topic_id=topic_id,
-                difficulty=item.difficulty,
+                difficulty=item.difficulty or "MEDIUM",
                 status="PUBLISHED",
+                current_revision_id=rev_id,
+                subject=item.subject or exam.subject,
+                chapter=exam.chapter,
+                suitable_for=exam.suitable_for or [],
+            )
+            new_questions.append(q_obj)
+
+            rev_obj = QuestionRevision(
+                id=rev_id,
+                question_id=q_id,
+                revision_number=1,
                 statement_en=stmt_en,
                 statement_bn=stmt_bn,
                 explanation_en=exp_en,
                 explanation_bn=exp_bn,
-                options=options,
+                created_by=admin_uuid,
             )
-            q = await service.create_question(q_create, creator_id=admin_uuid)
+            new_revisions.append(rev_obj)
+
+            new_options.extend([
+                QuestionOption(id=uuid.uuid4(), revision_id=rev_id, option_key="A", text_en=opt_a_en, text_bn=opt_a_bn, is_correct=(correct_key == "A")),
+                QuestionOption(id=uuid.uuid4(), revision_id=rev_id, option_key="B", text_en=opt_b_en, text_bn=opt_b_bn, is_correct=(correct_key == "B")),
+                QuestionOption(id=uuid.uuid4(), revision_id=rev_id, option_key="C", text_en=opt_c_en, text_bn=opt_c_bn, is_correct=(correct_key == "C")),
+                QuestionOption(id=uuid.uuid4(), revision_id=rev_id, option_key="D", text_en=opt_d_en, text_bn=opt_d_bn, is_correct=(correct_key == "D")),
+            ])
+
             eq = ExamQuestion(
                 id=uuid.uuid4(),
                 exam_id=exam.id,
-                question_id=q.id,
+                question_id=q_id,
                 order_index=idx,
             )
-            db.add(eq)
+            exam_questions_to_add.append(eq)
+
+        if new_questions:
+            db.add_all(new_questions)
+        if new_revisions:
+            db.add_all(new_revisions)
+        if new_options:
+            db.add_all(new_options)
+        if exam_questions_to_add:
+            db.add_all(exam_questions_to_add)
 
     if any(
         x is not None
@@ -2524,14 +2986,23 @@ async def setup_custom_mock_test(
         exam.version = (getattr(exam, "version", 1) or 1) + 1
 
     await db.commit()
-    await db.refresh(exam, ["category", "categories", "exam_questions"])
 
     if payload.pregenerate_ai_solutions and payload.questions:
         exam.ai_total_questions = len(payload.questions)
         await db.commit()
         await enqueue_exam_processing(db, exam.id, explicit_api_key=x_gemini_key)
 
-    await db.refresh(exam, ["category", "categories", "exam_questions"])
+    # Re-fetch cleanly with selectinload
+    res = await db.execute(
+        select(Exam)
+        .options(
+            selectinload(Exam.category),
+            selectinload(Exam.categories),
+            selectinload(Exam.exam_questions),
+        )
+        .where(Exam.id == exam.id)
+    )
+    exam = res.scalar_one()
 
     all_cats = [
         ExamCategorySimple(

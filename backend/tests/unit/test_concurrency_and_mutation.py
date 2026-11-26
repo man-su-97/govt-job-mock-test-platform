@@ -354,8 +354,8 @@ class TestConcurrencyAndDataMutation(unittest.TestCase):
             content = f.read()
 
         # Verify engine configuration values
-        self.assertIn('"pool_size": 25', content, "Engine must configure pool_size=25")
-        self.assertIn('"max_overflow": 50', content, "Engine must configure max_overflow=50")
+        self.assertIn('"pool_size": 5', content, "Engine must configure pool_size=5")
+        self.assertIn('"max_overflow": 10', content, "Engine must configure max_overflow=10")
         self.assertIn('"pool_timeout": 15.0', content, "Engine must configure pool_timeout=15.0")
         self.assertIn('"pool_pre_ping": True', content, "Engine must configure pool_pre_ping=True")
         self.assertIn('connect_args["statement_cache_size"] = 0', content, "statement_cache_size must be 0 for PgBouncer")

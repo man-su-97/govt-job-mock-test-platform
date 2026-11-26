@@ -195,6 +195,7 @@ export default function ExamSessionPage() {
         isLaunching={isLaunching}
         isAuth={isAuth}
         examId={examId}
+        error={error}
       />
     );
   }

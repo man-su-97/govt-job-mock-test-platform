@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { CategoryHierarchy } from "@/types";
+import { toast } from "@/components/ui/Toast";
 
 interface ManageCategoriesModalProps {
   isOpen: boolean;
@@ -115,12 +116,16 @@ export function ManageCategoriesModal({
         name_bn: createNameBn.trim() || null,
         slug: generatedSlug,
       });
-      setSuccessMsg(`Exam tag "${createNameEn.trim()}" created successfully!`);
+      const msg = `Exam tag "${createNameEn.trim()}" created successfully!`;
+      setSuccessMsg(msg);
+      toast.success(msg);
       handleCancelCreate();
       await fetchCategories();
       onCategoriesChanged?.();
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to create exam tag.");
+      const errMsg = err.message || "Failed to create exam tag.";
+      setErrorMsg(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsSubmittingCreate(false);
     }
@@ -159,12 +164,16 @@ export function ManageCategoriesModal({
         name_bn: editNameBn.trim() || null,
         slug: generatedSlug,
       });
-      setSuccessMsg(`Exam tag "${editNameEn.trim()}" updated successfully!`);
+      const msg = `Exam tag "${editNameEn.trim()}" updated successfully!`;
+      setSuccessMsg(msg);
+      toast.success(msg);
       handleCancelEdit();
       await fetchCategories();
       onCategoriesChanged?.();
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to update exam tag.");
+      const errMsg = err.message || "Failed to update exam tag.";
+      setErrorMsg(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsSubmittingEdit(false);
     }
@@ -181,11 +190,15 @@ export function ManageCategoriesModal({
 
     try {
       await apiClient.deleteCategory(cat.slug || cat.id);
-      setSuccessMsg(`Exam tag "${cat.name_en}" deleted successfully.`);
+      const msg = `Exam tag "${cat.name_en}" deleted successfully.`;
+      setSuccessMsg(msg);
+      toast.success(msg);
       await fetchCategories();
       onCategoriesChanged?.();
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to delete exam tag.");
+      const errMsg = err.message || "Failed to delete exam tag.";
+      setErrorMsg(errMsg);
+      toast.error(errMsg);
     } finally {
       setDeletingId(null);
     }

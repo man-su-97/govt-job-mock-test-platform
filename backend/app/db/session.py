@@ -58,8 +58,8 @@ engine_kwargs = {
 
 if "postgresql" in database_url:
     engine_kwargs.update({
-        "pool_size": 25,
-        "max_overflow": 50,
+        "pool_size": 5,
+        "max_overflow": 10,
         "pool_timeout": 15.0,
         "pool_recycle": 1800,
     })

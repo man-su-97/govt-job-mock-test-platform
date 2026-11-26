@@ -8,7 +8,7 @@ export default function StudentLayout({
 }) {
   return (
     <div className="min-h-screen w-full max-w-3xl mx-auto bg-brand-surface-card border-x border-slate-200/90 shadow-soft flex flex-col relative pb-28">
-      <main className="flex-1 w-full max-w-3xl mx-auto pb-6 md:pb-8">
+      <main className="flex-1 w-full max-w-3xl mx-auto">
         {children}
       </main>
       <BottomNav />

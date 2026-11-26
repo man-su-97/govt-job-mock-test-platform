@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { getApiBaseUrl } from "@/lib/api-client";
+import { toast } from "@/components/ui/Toast";
 import { ExamListItem } from "@/types";
 import { QuestionRow } from "./types";
 import { QuestionPreviewTable } from "./QuestionPreviewTable";
@@ -134,15 +135,19 @@ export function AdminPdfExtractorModal({
 
       setExtractedQuestions(rawQuestions);
       setStep("REVIEW");
+      const succMsg = `Extracted ${rawQuestions.length} questions successfully! Review and edit before saving.`;
       setStatusMsg({
         type: "success",
-        text: `Extracted ${rawQuestions.length} questions successfully! Review and edit before saving.`,
+        text: succMsg,
       });
+      toast.success(succMsg);
     } catch (err: any) {
+      const errMsg = err.message || "Failed to extract questions with GPT-4o-mini.";
       setStatusMsg({
         type: "error",
-        text: err.message || "Failed to extract questions with GPT-4o-mini.",
+        text: errMsg,
       });
+      toast.error(errMsg);
     } finally {
       setIsExtracting(false);
     }
@@ -151,6 +156,7 @@ export function AdminPdfExtractorModal({
   const handleSaveAndImport = async () => {
     if (extractedQuestions.length === 0) {
       setStatusMsg({ type: "error", text: "No questions to import." });
+      toast.error("No questions to import.");
       return;
     }
 
@@ -219,10 +225,12 @@ export function AdminPdfExtractorModal({
       onSuccess(finalExamId, extractedQuestions.length);
       onClose();
     } catch (err: any) {
+      const errMsg = err.message || "Failed to commit questions to target exam.";
       setStatusMsg({
         type: "error",
-        text: err.message || "Failed to commit questions to target exam.",
+        text: errMsg,
       });
+      toast.error(errMsg);
     } finally {
       setIsCommitting(false);
     }

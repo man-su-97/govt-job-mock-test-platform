@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle } from "lucide-react";
 import { useExamStore } from "@/stores/exam-store";
 import { Button } from "@/components/ui/Button";
 import { executeExamSubmission } from "@/lib/exam-submission";
+import { toast } from "@/components/ui/Toast";
 
 export const SubmitConfirmModal: React.FC = () => {
   const router = useRouter();
@@ -31,7 +32,9 @@ export const SubmitConfirmModal: React.FC = () => {
     await executeExamSubmission(router, {
       onError: (err) => {
         setIsSubmitting(false);
-        setError(err.message || "Failed to submit exam. Please try again.");
+        const msg = err.message || "Failed to submit exam. Please try again.";
+        setError(msg);
+        toast.error(msg);
       },
     });
   };

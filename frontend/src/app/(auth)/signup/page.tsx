@@ -17,6 +17,7 @@ import {
 import { apiClient } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
 import { useExamStore } from "@/stores/exam-store";
+import { toast } from "@/components/ui/Toast";
 
 function SignupForm() {
   const router = useRouter();
@@ -69,9 +70,12 @@ function SignupForm() {
     try {
       await apiClient.signup(email, password, normalizedPhone, fullName, lang);
       setStoreLanguage(lang);
+      toast.success("Account created successfully! 25 free tests credited.");
       router.push(redirectUrl);
     } catch (err: any) {
-      setError(err.message || "Signup failed. Please try a different email or phone number.");
+      const msg = err.message || "Signup failed. Please try a different email or phone number.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setIsLoading(false);
     }

@@ -84,6 +84,7 @@ class PlatformHealthStats(BaseModel):
     active_in_progress_attempts: int
     ai_processing_pending_jobs: int
     ai_processing_completed_jobs: int
+    ai_processing_failed_jobs: int = 0
 
 
 class BusinessAnalyticsOverviewResponse(BaseModel):

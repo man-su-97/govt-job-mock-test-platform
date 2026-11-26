@@ -152,6 +152,33 @@ class TestAdminReadiness(unittest.TestCase):
         self.assertEqual(simple.name_bn, "পশ্চিমবঙ্গ ফুড এসআই")
         self.assertTrue(simple.is_active)
 
+    def test_bulk_question_item_parses_question_id_and_empty_strings(self):
+        """Verify BulkQuestionItem correctly parses question_id, converts empty strings to None."""
+        import uuid
+        from app.api.v1.admin import BulkQuestionItem
+
+        qid = uuid.uuid4()
+        item = BulkQuestionItem(
+            question_id=qid,
+            statement_en="What is 2+2?",
+            statement_bn="",
+            option_a_en="4",
+            option_a_bn="",
+            correct_option="A",
+        )
+        self.assertEqual(item.question_id, qid)
+        self.assertIsNone(item.statement_bn)
+        self.assertIsNone(item.option_a_bn)
+
+        # Empty question_id string converts to None without raising validation error
+        item2 = BulkQuestionItem.model_validate({
+            "question_id": "",
+            "statement_en": "Question 2",
+            "correct_option": "B",
+        })
+        self.assertIsNone(item2.question_id)
+        self.assertEqual(item2.statement_en, "Question 2")
+
 
 if __name__ == "__main__":
     unittest.main()

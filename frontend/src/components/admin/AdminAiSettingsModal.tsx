@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { getApiBaseUrl } from "@/lib/api-client";
+import { toast } from "@/components/ui/Toast";
 
 interface AdminAiSettingsModalProps {
   isOpen: boolean;
@@ -166,23 +167,29 @@ export function AdminAiSettingsModal({ isOpen, onClose, onSaved }: AdminAiSettin
 
       const data = await res.json();
       if (data.ok) {
+        const msg = data.message || `Successfully connected in ${data.latency_ms}ms!`;
         setTestResult({
           ok: true,
-          message: data.message || `Successfully connected in ${data.latency_ms}ms!`,
+          message: msg,
           latency_ms: data.latency_ms,
         });
+        toast.success("AI connection verified!", msg);
       } else {
+        const errMsg = data.error || "Connection test failed. Check API key and provider endpoint.";
         setTestResult({
           ok: false,
-          error: data.error || "Connection test failed. Check API key and provider endpoint.",
+          error: errMsg,
           latency_ms: data.latency_ms,
         });
+        toast.error("AI connection failed", errMsg);
       }
     } catch (err: any) {
+      const errMsg = err.message || "Network error while connecting to test endpoint.";
       setTestResult({
         ok: false,
-        error: err.message || "Network error while connecting to test endpoint.",
+        error: errMsg,
       });
+      toast.error("AI connection error", errMsg);
     } finally {
       setIsTesting(false);
     }
@@ -219,16 +226,20 @@ export function AdminAiSettingsModal({ isOpen, onClose, onSaved }: AdminAiSettin
       const updated: AiSettingsData = await res.json();
       setServerSettings(updated);
       setNewApiKey("");
+      const successMsg = `AI settings updated successfully! Active model: ${updated.provider.toUpperCase()} (${updated.model_name}).`;
       setStatusMsg({
         type: "success",
-        text: `AI settings updated successfully! Active model: ${updated.provider.toUpperCase()} (${updated.model_name}).`,
+        text: successMsg,
       });
+      toast.success(successMsg);
       if (onSaved) onSaved();
     } catch (err: any) {
+      const errMsg = err.message || "Failed to save AI settings.";
       setStatusMsg({
         type: "error",
-        text: err.message || "Failed to save AI settings.",
+        text: errMsg,
       });
+      toast.error(errMsg);
     } finally {
       setIsSaving(false);
     }
@@ -247,13 +258,17 @@ export function AdminAiSettingsModal({ isOpen, onClose, onSaved }: AdminAiSettin
       if (res.ok) {
         const updated: AiSettingsData = await res.json();
         setServerSettings(updated);
+        const msg = "Database key removed. System now uses .env configuration fallback.";
         setStatusMsg({
           type: "success",
-          text: "Database key removed. System now uses .env configuration fallback.",
+          text: msg,
         });
+        toast.success(msg);
       }
     } catch (e: any) {
-      setStatusMsg({ type: "error", text: e.message || "Failed to clear key." });
+      const errMsg = e.message || "Failed to clear key.";
+      setStatusMsg({ type: "error", text: errMsg });
+      toast.error(errMsg);
     } finally {
       setIsSaving(false);
     }

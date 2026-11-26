@@ -27,7 +27,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 # Environment-resilient shim for environments where fastapi/sqlalchemy/pydantic aren't in host global sys.path
 try:
-    from fastapi import HTTPException, status
+    from fastapi import HTTPException, status, Request
     from sqlalchemy.exc import IntegrityError
 except ImportError:
     def make_attr(): return lambda *a, **k: None
@@ -249,6 +249,19 @@ from app.core.security import AuthenticatedUser
 from app.api.v1.leaderboard import get_all_bengal_leaderboard
 from app.api.v1.attempts import claim_guest_attempt, get_my_dashboard_summary
 from app.api.v1.users import get_my_advanced_analytics
+
+
+class MockNestedTx:
+    async def __aenter__(self):
+        return self
+    async def __aexit__(self, *args):
+        return None
+
+_orig_async_mock_init = AsyncMock.__init__
+def _patched_async_mock_init(self, *args, **kwargs):
+    _orig_async_mock_init(self, *args, **kwargs)
+    self.begin_nested = MagicMock(return_value=MockNestedTx())
+AsyncMock.__init__ = _patched_async_mock_init
 
 
 class TestFullJourneyIntegration(unittest.IsolatedAsyncioTestCase):
@@ -1032,10 +1045,16 @@ class TestFullJourneyIntegration(unittest.IsolatedAsyncioTestCase):
         raw_token = secrets.token_urlsafe(32)
         signed_cookie = GuestTrialService.sign_token(raw_token)
 
+        class MockRequest:
+            def __init__(self, cookies=None, headers=None, client=None):
+                self.cookies = cookies or {}
+                self.headers = headers or {}
+                self.client = client or types.SimpleNamespace(host="127.0.0.1")
+
         # 1. Missing cookie -> 400 VALID_GUEST_COOKIE_REQUIRED
-        req_missing = Request(cookies={})
+        req_missing = MockRequest(cookies={})
         payload = GuestAttemptClaimRequest(
-            exam_id=self.exam_id,
+            exam_id=str(self.exam_id),
             responses={str(self.q1_id): str(self.q1_opt_correct_id)},
             time_spent_seconds=120,
         )
@@ -1052,7 +1071,7 @@ class TestFullJourneyIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.exception.detail, "VALID_GUEST_COOKIE_REQUIRED")
 
         # 2. Tampered cookie -> 400 VALID_GUEST_COOKIE_REQUIRED
-        req_tampered = Request(cookies={GUEST_COOKIE_NAME: "tampered.signature"})
+        req_tampered = MockRequest(cookies={GUEST_COOKIE_NAME: "tampered.signature"})
         with self.assertRaises(HTTPException) as ctx:
             await claim_guest_attempt(
                 payload=payload,
@@ -1064,7 +1083,7 @@ class TestFullJourneyIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.exception.detail, "VALID_GUEST_COOKIE_REQUIRED")
 
         # 3. Valid cookie and exam match -> Successfully claims trial and creates attempt
-        req_valid = Request(cookies={GUEST_COOKIE_NAME: signed_cookie})
+        req_valid = MockRequest(cookies={GUEST_COOKIE_NAME: signed_cookie})
         mock_trial = MagicMock()
         mock_trial.id = uuid.uuid4()
 
@@ -1152,7 +1171,7 @@ class TestFullJourneyIntegration(unittest.IsolatedAsyncioTestCase):
 
         orig_mock = MagicMock()
         orig_mock.constraint_name = "uq_exam_attempts_user_exam_in_progress"
-        collision_error = IntegrityError("duplicate key violates unique constraint", None, None, orig=orig_mock)
+        collision_error = IntegrityError("duplicate key violates unique constraint", params={}, orig=orig_mock)
         mock_db.flush = AsyncMock(side_effect=collision_error)
 
         engine = ExamEngineService(mock_db)
@@ -1178,7 +1197,7 @@ class TestFullJourneyIntegration(unittest.IsolatedAsyncioTestCase):
 
         orig_mock = MagicMock()
         orig_mock.constraint_name = "fk_exam_attempts_exam_id"
-        fk_error = IntegrityError("FK violation", None, None, orig=orig_mock)
+        fk_error = IntegrityError("FK violation", params={}, orig=orig_mock)
         mock_db.flush = AsyncMock(side_effect=fk_error)
 
         engine = ExamEngineService(mock_db)

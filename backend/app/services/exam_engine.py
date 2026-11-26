@@ -834,7 +834,12 @@ class ExamEngineService:
             attempt_mode=attempt.attempt_mode or "EXAM",
             score=result.score,
             total_marks=exam.total_marks,
-            total_questions=result.total_questions,
+            total_questions=(
+                getattr(result, "total_questions", None)
+                or (len(exam.exam_questions) if hasattr(exam, "exam_questions") and exam.exam_questions else None)
+                or len(review_questions)
+                or 0
+            ),
             attempted_count=result.attempted_count,
             correct_count=result.correct_count,
             incorrect_count=result.incorrect_count,

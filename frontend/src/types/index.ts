@@ -133,10 +133,12 @@ export type MajorSubject = "Math" | "English" | "Reasoning" | "GK";
 
 // ── Category Hierarchy for Syllabus ─────────────────────────────────────────
 export interface TopicItem {
-  id: string;
+  id?: string | null;
   slug: string;
   name_en: string;
-  name_bn: string;
+  name_bn?: string | null;
+  subject?: string | null;
+  exam_count?: number;
 }
 
 export interface SubjectItem {

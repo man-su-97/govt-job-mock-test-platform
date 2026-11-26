@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "katex/dist/katex.min.css";
 import { Footer } from "@/components/Footer";
+import { ToastProvider } from "@/components/ui/Toast";
 
 import { siteConfig } from "@/config/site";
 
@@ -25,7 +26,9 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full">
       <body className="min-h-full bg-slate-100/90 text-slate-900 antialiased selection:bg-emerald-500 selection:text-white font-sans flex flex-col">
-        <div className="flex-1 w-full">{children}</div>
+        <ToastProvider>
+          <div className="flex-1 w-full">{children}</div>
+        </ToastProvider>
         <Footer />
       </body>
     </html>

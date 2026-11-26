@@ -52,3 +52,22 @@ class CategoryUpdateRequest(BaseModel):
     description_en: Optional[str] = None
     icon_name: Optional[str] = None
     is_active: Optional[bool] = None
+
+
+class TopicItem(BaseModel):
+    id: Optional[uuid.UUID] = None
+    slug: str
+    name_en: str
+    name_bn: Optional[str] = None
+    subject: Optional[str] = None
+    exam_count: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class TopicCreateRequest(BaseModel):
+    name_en: str
+    name_bn: Optional[str] = None
+    subject: Optional[str] = "Math"
+    slug: Optional[str] = None

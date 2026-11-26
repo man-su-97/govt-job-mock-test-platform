@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { ShieldAlert, Lock, Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { getApiBaseUrl } from "@/lib/api-client";
+import { toast } from "@/components/ui/Toast";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("admin@wbcs.gov.in");
-  const [password, setPassword] = useState("admin123");
+  const isProduction = process.env.NODE_ENV === "production";
+  const [email, setEmail] = useState(isProduction ? "" : "admin@wbcs.gov.in");
+  const [password, setPassword] = useState(isProduction ? "" : "admin123");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,9 +37,12 @@ export default function AdminLoginPage() {
         localStorage.setItem("admin_token", data.access_token);
         localStorage.setItem("admin_role", data.role);
       }
+      toast.success("Admin authorized successfully.");
       router.push("/admin");
     } catch (err: any) {
-      setError(err.message || "Admin authentication failed");
+      const msg = err.message || "Admin authentication failed";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setIsLoading(false);
     }

@@ -30,6 +30,9 @@ import { QuestionPreviewTable } from "./QuestionPreviewTable";
 import { SingleQuestionEditModal } from "./SingleQuestionEditModal";
 import { AiPreGenProgressModal } from "./AiPreGenProgressModal";
 import { CategoryMultiSelect, CategoryOption } from "./CategoryMultiSelect";
+import { TopicSelect } from "./TopicSelect";
+import { ManageTopicsModal } from "./ManageTopicsModal";
+import { toast } from "@/components/ui/Toast";
 
 interface AdminMockEditorProps {
   initialData?: Partial<MockTestFormData>;
@@ -144,6 +147,16 @@ export function AdminMockEditor({
     null
   );
 
+  const notifyStatus = (msg: { type: "success" | "error"; text: string } | null) => {
+    setStatusMsg(msg);
+    if (!msg) return;
+    if (msg.type === "success") {
+      toast.success(msg.text);
+    } else {
+      toast.error(msg.text);
+    }
+  };
+
   // Gemini AI Key (stored in localStorage — loaded via useEffect to avoid hydration mismatch)
   const [geminiApiKey, setGeminiApiKey] = useState("");
 
@@ -168,6 +181,7 @@ export function AdminMockEditor({
   ]);
   const [editingCategory, setEditingCategory] = useState<CategoryOption | null>(null);
   const [isNewCategoryModalOpen, setIsNewCategoryModalOpen] = useState(false);
+  const [isManageTopicsModalOpen, setIsManageTopicsModalOpen] = useState(false);
   const [newCatNameEn, setNewCatNameEn] = useState("");
   const [newCatNameBn, setNewCatNameBn] = useState("");
   const [newCatSlug, setNewCatSlug] = useState("");
@@ -252,7 +266,7 @@ export function AdminMockEditor({
           });
         }
 
-        setStatusMsg({
+        notifyStatus({
           type: "success",
           text: `Category "${updated.name_en}" updated successfully!`,
         });
@@ -286,7 +300,7 @@ export function AdminMockEditor({
           };
         });
 
-        setStatusMsg({
+        notifyStatus({
           type: "success",
           text: `Category "${created.name_en}" created and auto-selected!`,
         });
@@ -298,7 +312,7 @@ export function AdminMockEditor({
       setNewCatNameBn("");
       setNewCatSlug("");
     } catch (err: any) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || (editingCategory ? "Failed to update category." : "Failed to create category."),
       });
@@ -325,12 +339,12 @@ export function AdminMockEditor({
           category_slug: filtered[0] || "",
         };
       });
-      setStatusMsg({
+      notifyStatus({
         type: "success",
         text: `Category tag "${cat.name_en}" deleted successfully.`,
       });
     } catch (err: any) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || "Failed to delete category.",
       });
@@ -452,12 +466,12 @@ export function AdminMockEditor({
         duration_minutes: Math.max(15, Math.round(sanitized.length * 1.2)),
       }));
 
-      setStatusMsg({
+      notifyStatus({
         type: "success",
         text: `Successfully imported ${sanitized.length} questions from "${file.name}" in ${selectedLanguageMode} mode!`,
       });
     } catch (err: any) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || "Failed to process question spreadsheet.",
       });
@@ -532,14 +546,14 @@ export function AdminMockEditor({
       }));
 
       const reviewCount = sanitized.filter((q) => q.needs_review).length;
-      setStatusMsg({
+      notifyStatus({
         type: "success",
         text: `AI extracted ${sanitized.length} questions from "${file.name}"!${
           reviewCount > 0 ? ` (${reviewCount} flagged for review)` : " Verified bilingual."
         }`,
       });
     } catch (err: any) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || "Failed to extract questions using AI.",
       });
@@ -591,7 +605,7 @@ export function AdminMockEditor({
       a.remove();
       window.URL.revokeObjectURL(url);
     } catch (e) {
-      setStatusMsg({ type: "error", text: "Could not download CSV template." });
+      notifyStatus({ type: "error", text: "Could not download CSV template." });
     }
   };
 
@@ -607,7 +621,7 @@ export function AdminMockEditor({
     setStagedQuestions(updated);
     setIsEditModalOpen(false);
     setEditingQuestionIndex(null);
-    setStatusMsg({
+    notifyStatus({
       type: "success",
       text: `Saved changes to Question #${index + 1}.`,
     });
@@ -624,7 +638,7 @@ export function AdminMockEditor({
     if (!confirm(`Are you sure you want to delete ${indices.length} selected question(s)?`)) return;
     const indicesSet = new Set(indices);
     setStagedQuestions((prev) => prev.filter((_, i) => !indicesSet.has(i)));
-    setStatusMsg({
+    notifyStatus({
       type: "success",
       text: `Deleted ${indices.length} question(s).`,
     });
@@ -639,7 +653,7 @@ export function AdminMockEditor({
     setStagedQuestions((prev) =>
       prev.map((q, i) => (indicesSet.has(i) ? { ...q, difficulty } : q))
     );
-    setStatusMsg({
+    notifyStatus({
       type: "success",
       text: `Updated difficulty to ${difficulty} for ${indices.length} question(s).`,
     });
@@ -647,7 +661,7 @@ export function AdminMockEditor({
 
   const handleExportQuestionsCsv = () => {
     if (stagedQuestions.length === 0) {
-      setStatusMsg({ type: "error", text: "No questions to export." });
+      notifyStatus({ type: "error", text: "No questions to export." });
       return;
     }
     const headers = [
@@ -706,7 +720,7 @@ export function AdminMockEditor({
     a.remove();
     window.URL.revokeObjectURL(url);
 
-    setStatusMsg({
+    notifyStatus({
       type: "success",
       text: `Exported ${stagedQuestions.length} questions to CSV (UTF-8 BOM).`,
     });
@@ -715,12 +729,12 @@ export function AdminMockEditor({
   // Final Form Submission
   const handleFormSubmit = async (publishLive: boolean) => {
     if (!formData.title_en.trim()) {
-      setStatusMsg({ type: "error", text: "Please provide an English title for the mock test." });
+      notifyStatus({ type: "error", text: "Please provide an English title for the mock test." });
       return;
     }
 
     if (publishLive && stagedQuestions.length === 0) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: "Please add or import at least 1 question before publishing this mock test live.",
       });
@@ -733,14 +747,14 @@ export function AdminMockEditor({
 
     if (formData.is_scheduled_event) {
       if (!formData.scheduled_start_at || !formData.scheduled_start_at.trim()) {
-        setStatusMsg({
+        notifyStatus({
           type: "error",
           text: "Live Window Start date and time is required when 'Schedule as Live Event' is enabled.",
         });
         return;
       }
       if (!formData.scheduled_end_at || !formData.scheduled_end_at.trim()) {
-        setStatusMsg({
+        notifyStatus({
           type: "error",
           text: "Live Window End date and time is required when 'Schedule as Live Event' is enabled.",
         });
@@ -751,7 +765,7 @@ export function AdminMockEditor({
       endIso = parseKolkataInputToISO(formData.scheduled_end_at);
 
       if (!startIso || !endIso) {
-        setStatusMsg({
+        notifyStatus({
           type: "error",
           text: "Invalid start or end date/time format. Please select valid dates.",
         });
@@ -759,7 +773,7 @@ export function AdminMockEditor({
       }
 
       if (new Date(endIso).getTime() <= new Date(startIso).getTime()) {
-        setStatusMsg({
+        notifyStatus({
           type: "error",
           text: "Live Window End time must be later than Live Window Start time.",
         });
@@ -803,7 +817,7 @@ export function AdminMockEditor({
       const created = await res.json();
       onSaveSuccess(created);
     } catch (err: any) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || "Failed to save mock test to database.",
       });
@@ -814,7 +828,7 @@ export function AdminMockEditor({
 
   const handleTriggerAiPreGeneration = async () => {
     if (stagedQuestions.length === 0) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: "Please import or add questions before triggering AI solution generation.",
       });
@@ -864,7 +878,7 @@ export function AdminMockEditor({
       setAiProgressExamId(created.id);
       setIsAiProgressModalOpen(true);
     } catch (err: any) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || "Failed to start AI solution pre-generation.",
       });
@@ -904,7 +918,7 @@ export function AdminMockEditor({
           setStagedQuestions(reloaded);
         }
       }
-      setStatusMsg({
+      notifyStatus({
         type: "success",
         text: "✨ AI solutions generated and missing bilingual translations filled! Review updated questions below before publishing live.",
       });
@@ -915,7 +929,7 @@ export function AdminMockEditor({
 
   const handleTranslateMissingLanguages = async () => {
     if (stagedQuestions.length === 0) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: "Please import or add questions before translating missing languages.",
       });
@@ -1010,12 +1024,12 @@ export function AdminMockEditor({
         }
       }
 
-      setStatusMsg({
+      notifyStatus({
         type: "success",
         text: `✨ ${result.message || `Translated ${result.translated_count} questions into missing languages.`}`,
       });
     } catch (err: any) {
-      setStatusMsg({
+      notifyStatus({
         type: "error",
         text: err.message || "Failed to translate missing languages.",
       });
@@ -1191,18 +1205,14 @@ export function AdminMockEditor({
             </select>
           </div>
 
-          <div>
-            <label className="text-xs font-black text-slate-950 uppercase tracking-wide block mb-1">
-              Chapter / Topic Name
-            </label>
-            <input
-              type="text"
-              value={formData.chapter || ""}
-              onChange={(e) => setFormData({ ...formData, chapter: e.target.value })}
-              placeholder="e.g. Compound Interest or Full Syllabus"
-              className="w-full px-3 py-2 text-xs font-bold border-2 border-slate-300 rounded-lg bg-white text-slate-950 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
-            />
-          </div>
+          <TopicSelect
+            value={formData.chapter || ""}
+            subject={formData.subject || "Math"}
+            onChange={(selectedTopic) =>
+              setFormData({ ...formData, chapter: selectedTopic })
+            }
+            onOpenManageTopics={() => setIsManageTopicsModalOpen(true)}
+          />
 
           <CategoryMultiSelect
             categories={categories}
@@ -1805,6 +1815,12 @@ export function AdminMockEditor({
           </div>
         </div>
       )}
+
+      {/* Manage Topics Modal */}
+      <ManageTopicsModal
+        isOpen={isManageTopicsModalOpen}
+        onClose={() => setIsManageTopicsModalOpen(false)}
+      />
 
       {/* AI Pre-Generation Progress Modal */}
       {aiProgressExamId && (

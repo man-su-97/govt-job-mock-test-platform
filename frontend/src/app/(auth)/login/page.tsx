@@ -8,6 +8,7 @@ import { apiClient } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
 import { useExamStore } from "@/stores/exam-store";
 import { siteConfig } from "@/config/site";
+import { toast } from "@/components/ui/Toast";
 
 function LoginForm() {
   const router = useRouter();
@@ -16,8 +17,9 @@ function LoginForm() {
 
   const language = useExamStore((state) => state.language);
 
-  const [email, setEmail] = useState("student@wbcsaspirant.in");
-  const [password, setPassword] = useState("password123");
+  const isProduction = process.env.NODE_ENV === "production";
+  const [email, setEmail] = useState(isProduction ? "" : "student@wbcsaspirant.in");
+  const [password, setPassword] = useState(isProduction ? "" : "password123");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,9 +31,12 @@ function LoginForm() {
 
     try {
       await apiClient.login(email, password);
+      toast.success("Welcome back! Signed in successfully.");
       router.push(redirectUrl);
     } catch (err: any) {
-      setError(err.message || "Failed to sign in. Please verify your credentials.");
+      const msg = err.message || "Failed to sign in. Please verify your credentials.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setIsLoading(false);
     }

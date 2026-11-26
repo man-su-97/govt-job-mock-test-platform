@@ -171,8 +171,8 @@ async def list_exam_chapters(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Returns distinct chapters available for a given subject (or all subjects).
-    Used by the frontend dashboard secondary filter.
+    Returns distinct chapters/topics available for a given subject (or all subjects).
+    Used by the frontend dashboard secondary filter and exam catalog.
     """
     query = select(Exam.chapter).where(
         Exam.chapter.isnot(None),
@@ -181,8 +181,21 @@ async def list_exam_chapters(
     if subject and subject.strip().lower() != "all":
         query = query.where(func.lower(Exam.subject) == subject.strip().lower())
     res = await db.execute(query.distinct())
-    chapters = [c for c in res.scalars().all() if c]
-    return sorted(chapters)
+    chapters = set(c for c in res.scalars().all() if c and c.strip())
+
+    # Include dynamic topics from Topic model
+    try:
+        topic_query = select(Topic.name_en).outerjoin(Subject, Topic.subject_id == Subject.id)
+        if subject and subject.strip().lower() != "all":
+            topic_query = topic_query.where(func.lower(Subject.name_en) == subject.strip().lower())
+        t_res = await db.execute(topic_query.distinct())
+        for t_name in t_res.scalars().all():
+            if t_name and t_name.strip():
+                chapters.add(t_name.strip())
+    except Exception:
+        pass
+
+    return sorted(list(chapters))
 
 
 @router.get("/{exam_id}", response_model=ExamListItem)

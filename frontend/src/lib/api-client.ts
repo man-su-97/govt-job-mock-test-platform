@@ -11,6 +11,7 @@ import {
   StudentAnalytics,
   StudentMistakeItem,
   TestHistoryItem,
+  TopicItem,
   User,
 } from "@/types";
 
@@ -316,6 +317,65 @@ class ApiClient {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || "Failed to delete exam category");
     }
+  }
+
+  async getAdminTopics(subject?: string): Promise<TopicItem[]> {
+    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
+    const url = buildApiUrl("/admin/topics");
+    if (subject && subject.toLowerCase() !== "all") {
+      url.searchParams.append("subject", subject);
+    }
+    const res = await fetch(url.toString(), {
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!res.ok) {
+      return [];
+    }
+    return res.json();
+  }
+
+  async createAdminTopic(payload: {
+    name_en: string;
+    name_bn?: string | null;
+    subject?: string | null;
+    slug?: string;
+  }): Promise<TopicItem> {
+    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
+    const res = await fetch(`${getApiBaseUrl()}/admin/topics`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to create topic");
+    }
+    return res.json();
+  }
+
+  async deleteAdminTopic(topicIdentifier: string): Promise<any> {
+    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : "";
+    const res = await fetch(
+      `${getApiBaseUrl()}/admin/topics/${encodeURIComponent(topicIdentifier)}`,
+      {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to delete topic");
+    }
+    return res.json();
   }
 
   async toggleExamFeatured(examId: string, isFeatured?: boolean): Promise<ExamListItem> {
