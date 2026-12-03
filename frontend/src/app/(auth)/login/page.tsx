@@ -8,11 +8,13 @@ import { apiClient } from "@/lib/api-client";
 import { Button } from "@/components/ui/Button";
 import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "@/components/ui/Toast";
+import { resolveAuthRedirect } from "@/lib/auth-redirect";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get("redirect") || "/dashboard";
+  const { destinationUrl: redirectUrl, buildSwitchHref } = resolveAuthRedirect(searchParams);
+  const signupHref = buildSwitchHref("/signup");
 
   const { lang: language, t } = useLanguage();
 
@@ -137,7 +139,7 @@ function LoginForm() {
           <p className="text-xs text-slate-600">
             {t("auth.newAspirant")}{" "}
             <Link
-              href={`/signup?redirect=${encodeURIComponent(redirectUrl)}`}
+              href={signupHref}
               className="text-brand-primary hover:text-indigo-700 font-semibold hover:underline"
             >
               {t("auth.createAccountLink")}

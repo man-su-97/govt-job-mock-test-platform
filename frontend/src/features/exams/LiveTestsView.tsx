@@ -27,6 +27,7 @@ import { apiClient } from "@/lib/api-client";
 import { ExamListItem } from "@/types";
 import { siteConfig } from "@/config/site";
 import { useLanguage } from "@/context/LanguageContext";
+import { ShareExamButton } from "@/components/exam/ShareExamButton";
 
 // Converts any ISO timestamp or Date object into a standard YYYY-MM-DD string in Asia/Kolkata timezone
 export function getKolkataDateString(dateInput?: string | Date | null): string {
@@ -104,10 +105,21 @@ function UpcomingCountdownCard({ exam }: { exam: ExamListItem }) {
           <span>Scheduled Live Test</span>
         </span>
 
-        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-          <Sparkles className="w-3 h-3 text-emerald-600" />
-          <span>100% Free Entry</span>
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 shrink-0">
+            <Sparkles className="w-3 h-3 text-emerald-600" />
+            <span>100% Free Entry</span>
+          </span>
+          <ShareExamButton
+            variant="icon"
+            examId={exam.id}
+            title={pickLang(exam.title_en, exam.title_bn)}
+            questionsCount={exam.question_count}
+            durationMinutes={exam.duration_minutes}
+            totalMarks={exam.total_marks}
+            lang={lang}
+          />
+        </div>
       </div>
 
       {/* Title (Single Language) */}
@@ -660,16 +672,27 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
               {displayLiveNow.map((exam) => (
                 <div
                   key={exam.id}
-                  className="bg-white rounded-2xl border-2 border-rose-500/50 shadow-soft p-5 sm:p-6 space-y-4 relative overflow-hidden"
+                  className="bg-white rounded-2xl border-2 border-rose-500/50 shadow-soft p-5 sm:p-6 space-y-4 relative"
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black text-rose-700 bg-rose-100 border border-rose-300">
                       <Radio className="w-3.5 h-3.5 text-rose-600 animate-pulse" />
                       <span>LIVE NOW IN ARENA</span>
                     </span>
-                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                      Free Entry (0 Credits)
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full shrink-0">
+                        Free Entry (0 Credits)
+                      </span>
+                      <ShareExamButton
+                        variant="icon"
+                        examId={exam.id}
+                        title={pickLang(exam.title_en, exam.title_bn)}
+                        questionsCount={exam.question_count}
+                        durationMinutes={exam.duration_minutes}
+                        totalMarks={exam.total_marks}
+                        lang={lang}
+                      />
+                    </div>
                   </div>
 
                   <div className="space-y-1">
@@ -708,9 +731,9 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
               )}
 
               {displayPast.length > 0 && (
-                <div className="divide-y divide-slate-100 bg-white rounded-2xl border border-slate-200 shadow-soft overflow-hidden">
+                <div className="divide-y divide-slate-100 bg-white rounded-2xl border border-slate-200 shadow-soft">
                   {displayPast.map((exam) => (
-                    <div key={exam.id} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors">
+                    <div key={exam.id} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors first:rounded-t-2xl last:rounded-b-2xl">
                       <div className="min-w-0 space-y-0.5">
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Concluded Live Event</span>
                         <h4 className={`font-bold text-slate-900 text-sm truncate ${lang === "bn" ? "font-bengali" : ""}`}>
@@ -719,6 +742,15 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
                         <p className="text-[11px] text-slate-400">{exam.question_count} Questions • {exam.duration_minutes} Mins</p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
+                        <ShareExamButton
+                          variant="icon"
+                          examId={exam.id}
+                          title={pickLang(exam.title_en, exam.title_bn)}
+                          questionsCount={exam.question_count}
+                          durationMinutes={exam.duration_minutes}
+                          totalMarks={exam.total_marks}
+                          lang={lang}
+                        />
                         <Link
                           href={`/exam/${exam.id}?mode=EXAM`}
                           className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 transition-colors"
@@ -774,16 +806,27 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
             {liveNow.map((exam) => (
               <div
                 key={exam.id}
-                className="bg-white rounded-2xl border-2 border-rose-500/40 shadow-soft p-5 sm:p-6 space-y-4 relative overflow-hidden"
+                className="bg-white rounded-2xl border-2 border-rose-500/40 shadow-soft p-5 sm:p-6 space-y-4 relative"
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black text-rose-700 bg-rose-100 border border-rose-300">
                     <Radio className="w-3.5 h-3.5 text-rose-600 animate-pulse" />
                     <span>LIVE COMPETITION ACTIVE</span>
                   </span>
-                  <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                    Free Entry (0 Credits)
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full shrink-0">
+                      Free Entry (0 Credits)
+                    </span>
+                    <ShareExamButton
+                      variant="icon"
+                      examId={exam.id}
+                      title={pickLang(exam.title_en, exam.title_bn)}
+                      questionsCount={exam.question_count}
+                      durationMinutes={exam.duration_minutes}
+                      totalMarks={exam.total_marks}
+                      lang={lang}
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-1">
@@ -887,15 +930,15 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
             </Link>
           </div>
 
-          <div className="divide-y divide-slate-100 bg-white rounded-2xl border border-slate-200 shadow-soft overflow-hidden">
+          <div className="divide-y divide-slate-100 bg-white rounded-2xl border border-slate-200 shadow-soft">
             {past.map((exam) => (
-              <div key={exam.id} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors">
+              <div key={exam.id} className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors first:rounded-t-2xl last:rounded-b-2xl">
                 <div className="min-w-0 space-y-0.5">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                     Concluded Live Event
                   </span>
-                  <h4 className="font-bold text-slate-900 text-sm truncate">
-                    {exam.title_en}
+                  <h4 className={`font-bold text-slate-900 text-sm truncate ${lang === "bn" ? "font-bengali" : ""}`}>
+                    {pickLang(exam.title_en, exam.title_bn)}
                   </h4>
                   <p className="text-[11px] text-slate-400">
                     {exam.question_count} Questions • {exam.duration_minutes} Mins
@@ -903,6 +946,15 @@ export const LiveTestsView: React.FC<LiveTestsViewProps> = ({ initialExams }) =>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                  <ShareExamButton
+                    variant="icon"
+                    examId={exam.id}
+                    title={pickLang(exam.title_en, exam.title_bn)}
+                    questionsCount={exam.question_count}
+                    durationMinutes={exam.duration_minutes}
+                    totalMarks={exam.total_marks}
+                    lang={lang}
+                  />
                   <Link
                     href={`/exam/${exam.id}?mode=EXAM`}
                     className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 transition-colors"

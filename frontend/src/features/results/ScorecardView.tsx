@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/Button";
 import { FormattedQuestionText } from "@/components/ui/FormattedQuestionText";
 import { ConfettiCelebration } from "@/components/ui/ConfettiCelebration";
 import { apiClient } from "@/lib/api-client";
+import { ShareExamButton } from "@/components/exam/ShareExamButton";
 
 export interface ScorecardViewProps {
   result: AttemptResultDetail;
@@ -354,8 +355,22 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
       </div>
 
       {/* ── Quick Action Row ──────────────────────────────────────────────── */}
-      <div className="flex items-center gap-2.5">
-        <Link href={`/exam/${result.exam_id}`} className="flex-1">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <ShareExamButton
+          variant="challenge"
+          examId={result.exam_id}
+          title={
+            lang === "bn" && result.exam_title_bn
+              ? result.exam_title_bn
+              : result.exam_title_en
+          }
+          questionsCount={result.total_questions}
+          totalMarks={result.total_marks}
+          scoreText={`${result.score} / ${result.total_marks}`}
+          lang={lang}
+          className="sm:flex-1"
+        />
+        <Link href={`/exam/${result.exam_id}`} className="sm:flex-1">
           <Button
             variant="outline"
             size="sm"
@@ -365,7 +380,7 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
             <span>Retake Exam / Drill</span>
           </Button>
         </Link>
-        <Link href="/dashboard" className="flex-1">
+        <Link href="/dashboard" className="sm:flex-1">
           <Button
             variant="secondary"
             size="sm"

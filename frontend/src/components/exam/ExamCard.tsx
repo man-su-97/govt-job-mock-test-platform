@@ -17,6 +17,7 @@ import {
 import { ExamListItem } from "@/types";
 import { useLanguage } from "@/context/LanguageContext";
 import { translateSubject } from "@/i18n/translations";
+import { ShareExamButton } from "@/components/exam/ShareExamButton";
 
 const UPPERCASE_ACRONYMS = new Set([
   "WBCS",
@@ -253,17 +254,28 @@ export const MockTestCard: React.FC<MockTestCardProps> = ({
             </span>
           </div>
 
-          {/* Pricing Status Badge: Distinct FREE vs PAID */}
-          {exam.is_free ? (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 shadow-sm shrink-0">
-              {t("card.free")}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-amber-800 bg-amber-50 border border-amber-200 shadow-sm shrink-0">
-              <Coins className="w-3 h-3 text-amber-600 shrink-0" />
-              <span>{t("card.oneCredit")}</span>
-            </span>
-          )}
+          {/* Pricing Status Badge + Share Action pinned right */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {exam.is_free ? (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 shadow-sm shrink-0">
+                {t("card.free")}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black leading-none tracking-wider uppercase text-amber-800 bg-amber-50 border border-amber-200 shadow-sm shrink-0">
+                <Coins className="w-3 h-3 text-amber-600 shrink-0" />
+                <span>{t("card.oneCredit")}</span>
+              </span>
+            )}
+            <ShareExamButton
+              variant="icon"
+              examId={exam.id}
+              title={displayTitle}
+              questionsCount={exam.question_count}
+              durationMinutes={exam.duration_minutes}
+              totalMarks={exam.total_marks}
+              lang={lang}
+            />
+          </div>
         </div>
 
         {/* 2. Single-Language Card Title & Optional Description */}

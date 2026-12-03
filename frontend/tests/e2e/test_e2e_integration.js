@@ -90,6 +90,10 @@ const { MockTestCard } = require(path.resolve(__dirname, "../../src/components/e
 const { Navbar } = require(path.resolve(__dirname, "../../src/components/Navbar.tsx"));
 const { LanguageProvider } = require(path.resolve(__dirname, "../../src/context/LanguageContext.tsx"));
 const { PricingPlansGrid } = require(path.resolve(__dirname, "../../src/features/pricing/PricingPlansGrid.tsx"));
+const { buildExamSharePayload } = require(path.resolve(__dirname, "../../src/lib/share-exam.ts"));
+const { ShareExamButton } = require(path.resolve(__dirname, "../../src/components/exam/ShareExamButton.tsx"));
+const { resolveAuthRedirect } = require(path.resolve(__dirname, "../../src/lib/auth-redirect.ts"));
+const { ScorecardView } = require(path.resolve(__dirname, "../../src/features/results/ScorecardView.tsx"));
 
 describe("ParikshaGrid E2E Suite", () => {
   // ── Track 1: Public & Razorpay Compliance ────────────────────────────────────
@@ -877,6 +881,152 @@ describe("ParikshaGrid E2E Suite", () => {
         adminSource.includes("Subscription Plans &amp; Pricing Control"),
         "Admin Console should include Subscription Plans & Pricing management section"
       );
+    });
+  });
+
+  // ── Track 7: WhatsApp & Direct-Link Exam Sharing + Auth Next Redirect ──────
+  describe("7. WhatsApp & Direct-Link Exam Sharing", () => {
+    it("7.1 buildExamSharePayload generates single-language EN/BN invite & challenge messages", () => {
+      const enInvite = buildExamSharePayload({
+        examId: "exam-101",
+        title: "WBCS Prelims Full Mock",
+        questionsCount: 100,
+        durationMinutes: 150,
+        totalMarks: 200,
+        lang: "en",
+      });
+      assert.ok(enInvite.url.endsWith("/exam/exam-101"), "Canonical exam URL missing");
+      assert.ok(enInvite.text.includes("WBCS Prelims Full Mock"), "EN title missing");
+      assert.ok(enInvite.text.includes("100 Qs"), "EN questions count missing");
+      assert.strictEqual(/[\u0980-\u09FF]/.test(enInvite.text), false, "EN invite must not contain Bengali script");
+      assert.ok(enInvite.whatsappUrl.startsWith("https://wa.me/?text="), "WhatsApp URL invalid");
+
+      const bnChallenge = buildExamSharePayload({
+        examId: "exam-101",
+        title: "ডাব্লিউবিসিএস প্রিলিমস ফুল মক",
+        questionsCount: 100,
+        durationMinutes: 150,
+        totalMarks: 200,
+        scoreText: "142 / 200",
+        lang: "bn",
+      });
+      assert.ok(bnChallenge.text.includes("142 / 200"), "BN challenge must include achieved score");
+      assert.ok(/[\u0980-\u09FF]/.test(bnChallenge.text), "BN challenge must be in Bengali");
+      assert.strictEqual(bnChallenge.text.includes("Can you beat"), false, "BN challenge must not leak English invite text");
+    });
+
+    it("7.2 ShareExamButton renders icon, pill, and challenge variants in EN and BN", () => {
+      const iconHtml = renderToStaticMarkup(
+        React.createElement(ShareExamButton, {
+          variant: "icon",
+          examId: "exam-1",
+          title: "WBCS Mock",
+          lang: "en",
+        })
+      );
+      assert.ok(iconHtml.includes('aria-label="Share test"'), "Icon variant missing aria-label='Share test'");
+      assert.ok(iconHtml.includes("w-8 h-8"), "Icon variant should be compact 32x32");
+
+      const pillBnHtml = renderToStaticMarkup(
+        React.createElement(ShareExamButton, {
+          variant: "pill",
+          examId: "exam-1",
+          title: "WBCS Mock",
+          lang: "bn",
+        })
+      );
+      assert.ok(pillBnHtml.includes("শেয়ার করুন"), "Pill variant BN label missing");
+
+      const challengeEnHtml = renderToStaticMarkup(
+        React.createElement(ShareExamButton, {
+          variant: "challenge",
+          examId: "exam-1",
+          title: "WBCS Mock",
+          scoreText: "80 / 100",
+          lang: "en",
+        })
+      );
+      assert.ok(challengeEnHtml.includes("Challenge on WhatsApp"), "Challenge variant EN label missing");
+    });
+
+    it("7.3 Share buttons appear on ExamCard, ExamPreStart, LiveTestsView, and ScorecardView", () => {
+      const cardHtml = renderToStaticMarkup(
+        React.createElement(MockTestCard, {
+          exam: {
+            id: "exam-card-share-1",
+            slug: "exam-card-share-1",
+            title_en: "WBPSC Clerkship Mock",
+            title_bn: "ক্লার্কশিপ মক",
+            description_en: null,
+            description_bn: null,
+            exam_type: "FULL_MOCK",
+            duration_minutes: 90,
+            total_marks: 100,
+            positive_marks_per_question: 1,
+            negative_marks_per_question: 0.25,
+            pass_percentage: 40,
+            is_published: true,
+            is_free: true,
+            question_count: 50,
+          },
+        })
+      );
+      assert.ok(cardHtml.includes('data-testid="share-exam-icon-btn"'), "ExamCard missing icon share button");
+
+      const preStartHtml = renderToStaticMarkup(
+        React.createElement(ExamPreStart, {
+          examMeta: { id: "exam-1", title_en: "WBCS Mock", question_count: 50, duration_minutes: 60, total_marks: 50 },
+          selectedMode: "EXAM",
+          onSelectMode: () => {},
+          onStartSession: () => {},
+          isLaunching: false,
+          isAuth: false,
+          examId: "exam-1",
+        })
+      );
+      assert.ok(preStartHtml.includes('data-testid="share-exam-pill-btn"'), "ExamPreStart missing pill share button");
+
+      const scorecardHtml = renderToStaticMarkup(
+        React.createElement(ScorecardView, {
+          result: {
+            attempt_id: "att-1",
+            exam_id: "exam-1",
+            exam_title_en: "WBCS Mock",
+            exam_title_bn: "ডাব্লিউবিসিএস মক",
+            status: "SUBMITTED",
+            attempt_mode: "EXAM",
+            score: 85,
+            total_marks: 100,
+            total_questions: 100,
+            attempted_count: 90,
+            correct_count: 85,
+            incorrect_count: 5,
+            unattempted_count: 10,
+            accuracy_percentage: 94.4,
+            rank: 3,
+            total_candidates: 200,
+            percentile: 98.5,
+            started_at: "2026-12-01T10:00:00Z",
+            submitted_at: "2026-12-01T11:00:00Z",
+            time_taken_seconds: 3600,
+            questions: [],
+          },
+        })
+      );
+      assert.ok(scorecardHtml.includes('data-testid="share-exam-challenge-btn"'), "ScorecardView missing challenge share button");
+    });
+
+    it("7.4 resolveAuthRedirect preserves internal next path and blocks unsafe external URLs", () => {
+      const valid = resolveAuthRedirect(new URLSearchParams("next=%2Fexam%2Fabc-123"));
+      assert.strictEqual(valid.destinationUrl, "/exam/abc-123");
+      assert.strictEqual(valid.buildSwitchHref("/login"), "/login?next=%2Fexam%2Fabc-123");
+      assert.strictEqual(valid.buildSwitchHref("/signup"), "/signup?next=%2Fexam%2Fabc-123");
+
+      const unsafe1 = resolveAuthRedirect(new URLSearchParams("next=//evil.com"));
+      assert.strictEqual(unsafe1.destinationUrl, "/dashboard");
+
+      const unsafe2 = resolveAuthRedirect(new URLSearchParams("next=https://evil.com/phish"));
+      assert.strictEqual(unsafe2.destinationUrl, "/dashboard");
     });
   });
 });

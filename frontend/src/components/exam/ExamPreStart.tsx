@@ -20,6 +20,7 @@ import { ExamListItem } from "@/types";
 import { SimulatorMode } from "@/stores/exam-store";
 import { useLanguage } from "@/context/LanguageContext";
 import { translateSubject } from "@/i18n/translations";
+import { ShareExamButton } from "@/components/exam/ShareExamButton";
 
 export interface ExamPreStartProps {
   examMeta: Partial<ExamListItem> | null;
@@ -95,8 +96,8 @@ export const ExamPreStart: React.FC<ExamPreStartProps> = ({
 
   return (
     <div className="w-full max-w-xl mx-auto px-4 py-4 sm:py-6 space-y-4 sm:space-y-5">
-      {/* ── 1. Top Bar: Back & Exam Type Pill ─────────────────────────────── */}
-      <div className="flex items-center justify-between">
+      {/* ── 1. Top Bar: Back, Share Pill & Exam Type Pill ────────────────── */}
+      <div className="flex items-center justify-between gap-2">
         <Link
           href="/exams"
           className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 hover:text-indigo-600 transition-colors py-1 px-2.5 rounded-lg hover:bg-slate-100"
@@ -104,19 +105,30 @@ export const ExamPreStart: React.FC<ExamPreStartProps> = ({
           <ArrowLeft className="w-4 h-4" />
           <span>{t("prestart.backToMocks")}</span>
         </Link>
-        <span
-          className={`text-[11px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider border ${
-            isTopicDrill
-              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-              : "bg-indigo-50 text-indigo-700 border-indigo-200"
-          }`}
-        >
-          {isTopicDrill
-            ? t("card.practiceDrill")
-            : examMeta?.exam_type === "FULL_MOCK" || !examMeta?.exam_type
-            ? t("card.fullMock")
-            : examMeta.exam_type.replace(/_/g, " ")}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <ShareExamButton
+            variant="pill"
+            examId={examId}
+            title={displayTitle}
+            questionsCount={typeof questionCount === "number" ? questionCount : examMeta?.question_count}
+            durationMinutes={typeof durationMins === "number" ? durationMins : examMeta?.duration_minutes}
+            totalMarks={examMeta?.total_marks}
+            lang={lang}
+          />
+          <span
+            className={`text-[11px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider border ${
+              isTopicDrill
+                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                : "bg-indigo-50 text-indigo-700 border-indigo-200"
+            }`}
+          >
+            {isTopicDrill
+              ? t("card.practiceDrill")
+              : examMeta?.exam_type === "FULL_MOCK" || !examMeta?.exam_type
+              ? t("card.fullMock")
+              : examMeta.exam_type.replace(/_/g, " ")}
+          </span>
+        </div>
       </div>
 
       {/* ── Main Exam Lobby Card ───────────────────────────────────────────── */}
@@ -351,7 +363,7 @@ export const ExamPreStart: React.FC<ExamPreStartProps> = ({
               <div className="space-y-2 pt-0.5">
                 <button
                   type="button"
-                  onClick={() => router.push(`/signup?redirect=/exam/${examId}`)}
+                  onClick={() => router.push(`/signup?next=${encodeURIComponent(`/exam/${examId}`)}`)}
                   className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-xs sm:text-sm transition-all text-center leading-snug shadow-sm active:scale-[0.98] cursor-pointer text-white min-h-[46px] bg-[#4F46E5] hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                 >
                   <span>{t("prestart.signUpCta")}</span>
@@ -360,7 +372,7 @@ export const ExamPreStart: React.FC<ExamPreStartProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => router.push(`/login?redirect=/exam/${examId}`)}
+                  onClick={() => router.push(`/login?next=${encodeURIComponent(`/exam/${examId}`)}`)}
                   className="w-full text-xs font-semibold py-2 px-3 rounded-lg text-indigo-100 hover:text-white hover:bg-white/10 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                 >
                   <LogIn className="w-3.5 h-3.5 shrink-0" />
