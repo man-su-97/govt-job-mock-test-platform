@@ -1081,5 +1081,43 @@ describe("ParikshaGrid E2E Suite", () => {
       );
       assert.strictEqual(scorecardSrc.includes("claimGuestAttempt"), false, "Obsolete guest claim modal should be removed from ScorecardView");
     });
+
+    it("7.7 buildExamSharePayload maps Vercel preview subdomains to https://parikshagrid-client.vercel.app while keeping localhost", () => {
+      const prevLocation = global.window.location;
+      const prevSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+      try {
+        delete process.env.NEXT_PUBLIC_SITE_URL;
+
+        global.window.location = {
+          origin: "https://parikshagrid-client-git-main-suman-s-projects-ee65e5f1.vercel.app",
+          hostname: "parikshagrid-client-git-main-suman-s-projects-ee65e5f1.vercel.app",
+          search: "",
+          pathname: "/exam/12",
+        };
+        const previewShare = buildExamSharePayload({
+          examId: "12",
+          title: "WBCS Mock 12",
+          lang: "en",
+        });
+        assert.strictEqual(previewShare.url, "https://parikshagrid-client.vercel.app/exam/12");
+
+        global.window.location = {
+          origin: "http://localhost:3000",
+          hostname: "localhost",
+          search: "",
+          pathname: "/exam/12",
+        };
+        const localShare = buildExamSharePayload({
+          examId: "12",
+          title: "WBCS Mock 12",
+          lang: "en",
+        });
+        assert.strictEqual(localShare.url, "http://localhost:3000/exam/12");
+      } finally {
+        global.window.location = prevLocation;
+        if (prevSiteUrl === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
+        else process.env.NEXT_PUBLIC_SITE_URL = prevSiteUrl;
+      }
+    });
   });
 });

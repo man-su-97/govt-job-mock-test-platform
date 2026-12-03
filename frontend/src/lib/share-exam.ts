@@ -18,11 +18,47 @@ export interface ExamSharePayload {
   whatsappUrl: string;
 }
 
-function getCanonicalOrigin(): string {
-  if (typeof window !== "undefined" && window.location?.origin) {
-    return window.location.origin.replace(/\/+$/, "");
+const DEFAULT_PRODUCTION_SITE_URL = "https://parikshagrid-client.vercel.app";
+
+export function getCanonicalSiteOrigin(): string {
+  const envSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim()
+    .replace(/^['"]+|['"]+$/g, "")
+    .replace(/\/+$/, "");
+  const fallbackOrigin =
+    envSiteUrl && /^https?:\/\//i.test(envSiteUrl)
+      ? envSiteUrl
+      : DEFAULT_PRODUCTION_SITE_URL;
+
+  if (typeof window !== "undefined" && window.location) {
+    let hostname = (window.location.hostname || "").toLowerCase();
+    const origin = (window.location.origin || "").replace(/\/+$/, "");
+
+    if (!hostname && origin) {
+      try {
+        hostname = new URL(origin).hostname.toLowerCase();
+      } catch {
+        // Ignore malformed origin in mocked environments
+      }
+    }
+
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      return origin || `http://${hostname}:3000`;
+    }
+
+    if (
+      hostname &&
+      hostname.endsWith(".vercel.app") &&
+      hostname !== "parikshagrid-client.vercel.app"
+    ) {
+      return fallbackOrigin;
+    }
+
+    if (origin) {
+      return origin;
+    }
   }
-  return `https://${siteConfig.domain}`;
+
+  return fallbackOrigin;
 }
 
 export function buildExamSharePayload({
@@ -35,7 +71,7 @@ export function buildExamSharePayload({
   lang = "en",
 }: BuildExamSharePayloadInput): ExamSharePayload {
   const safeExamId = encodeURIComponent(String(examId || "").trim());
-  const url = `${getCanonicalOrigin()}/exam/${safeExamId}`;
+  const url = `${getCanonicalSiteOrigin()}/exam/${safeExamId}`;
   const cleanTitle = (title || (lang === "bn" ? "মক টেস্ট" : "Mock Test")).trim();
   const cleanScore = scoreText ? scoreText.trim() : "";
 

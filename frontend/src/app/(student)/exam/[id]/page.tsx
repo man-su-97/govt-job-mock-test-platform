@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { siteConfig } from "@/config/site";
 import { getApiBaseUrl } from "@/lib/api-client";
+import { getCanonicalSiteOrigin } from "@/lib/share-exam";
 import { ExamListItem } from "@/types";
 import ExamSessionClient from "./ExamSessionClient";
 
@@ -30,6 +31,8 @@ export async function generateMetadata({
   params: { id: string };
 }): Promise<Metadata> {
   const exam = await fetchPublicExamMetadata(params.id);
+  const canonicalOrigin = getCanonicalSiteOrigin();
+  const canonicalUrl = `${canonicalOrigin}/exam/${encodeURIComponent(exam?.id || params.id)}`;
   const fallbackTitle = `${siteConfig.name} — WBPSC & WBCS Mock Test`;
   const fallbackDescription = siteConfig.tagline;
 
@@ -37,11 +40,15 @@ export async function generateMetadata({
     return {
       title: fallbackTitle,
       description: fallbackDescription,
+      alternates: {
+        canonical: canonicalUrl,
+      },
       openGraph: {
         title: fallbackTitle,
         description: fallbackDescription,
         type: "website",
         siteName: siteConfig.name,
+        url: canonicalUrl,
       },
       twitter: {
         card: "summary",
@@ -67,12 +74,15 @@ export async function generateMetadata({
   return {
     title: pageTitle,
     description,
+    alternates: {
+      canonical: canonicalUrl,
+    },
     openGraph: {
       title: pageTitle,
       description,
       type: "website",
       siteName: siteConfig.name,
-      url: `https://${siteConfig.domain}/exam/${encodeURIComponent(exam.id || params.id)}`,
+      url: canonicalUrl,
     },
     twitter: {
       card: "summary",
