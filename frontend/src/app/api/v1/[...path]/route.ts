@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+const PROXY_TIMEOUT_MS = 55_000;
+
 function resolveBackendOrigin(): string {
   const candidates = [
     process.env.BACKEND_API_URL,
@@ -42,10 +44,14 @@ async function handleProxy(req: NextRequest, { params }: { params: { path: strin
     }
   });
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
+
   const init: RequestInit = {
     method: req.method,
     headers: forwardHeaders,
     redirect: "manual",
+    signal: controller.signal,
   };
 
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -80,11 +86,18 @@ async function handleProxy(req: NextRequest, { params }: { params: { path: strin
       headers: resHeaders,
     });
   } catch (err: any) {
+    const isTimeout = err?.name === "AbortError";
     console.error(`[API Proxy] Error forwarding ${req.method} to ${targetUrl}:`, err);
     return NextResponse.json(
-      { detail: `Failed to proxy to backend: ${err.message}` },
-      { status: 502 }
+      {
+        detail: isTimeout
+          ? "Backend server is waking up or timed out. Please retry in a few seconds."
+          : `Failed to proxy to backend: ${err?.message || "Upstream unreachable"}`,
+      },
+      { status: isTimeout ? 504 : 502 }
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 

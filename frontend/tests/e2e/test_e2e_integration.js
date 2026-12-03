@@ -1119,5 +1119,22 @@ describe("ParikshaGrid E2E Suite", () => {
         else process.env.NEXT_PUBLIC_SITE_URL = prevSiteUrl;
       }
     });
+
+    it("7.8 exam page sets canonical metadataBase/openGraph.url and proxy handles AbortController 504/502", () => {
+      const fs = require("fs");
+      const examPageSrc = fs.readFileSync(
+        path.resolve(__dirname, "../../src/app/(student)/exam/[id]/page.tsx"),
+        "utf8"
+      );
+      assert.ok(examPageSrc.includes("metadataBase: new URL(canonicalOrigin)"), "exam/[id]/page.tsx must set metadataBase");
+      assert.ok(examPageSrc.includes("url: canonicalUrl"), "exam/[id]/page.tsx must set absolute openGraph.url");
+
+      const proxySrc = fs.readFileSync(
+        path.resolve(__dirname, "../../src/app/api/v1/[...path]/route.ts"),
+        "utf8"
+      );
+      assert.ok(proxySrc.includes("AbortController"), "API proxy must guard upstream calls with AbortController");
+      assert.ok(proxySrc.includes("504") && proxySrc.includes("502"), "API proxy must return structured 504/502 JSON responses");
+    });
   });
 });

@@ -400,6 +400,147 @@ describe("Track C: Frontend Component Integration & State Verification", () => {
       assert.strictEqual(state.session.questions[0].saved_answer.version, 3);
       assert.strictEqual(state.syncStatus, "SAVED");
     });
+
+    it("2.9 StaleVersionConflict (409) recovery preserves newer selection and bumps version", async () => {
+      const prevAutosave = apiClient.autosaveAnswer;
+      const calls = [];
+      apiClient.autosaveAnswer = async (attemptId, payload) => {
+        calls.push({ attemptId, ...payload });
+        if (calls.length === 1) {
+          const conflictErr = new Error("Version conflict: Incoming version is older or equal to current version 7");
+          conflictErr.status = 409;
+          conflictErr.currentVersion = 7;
+          throw conflictErr;
+        }
+        return { status: "saved" };
+      };
+
+      try {
+        useExamStore.setState({
+          session: {
+            attempt_id: "att-conflict-1",
+            exam_id: "exam-conflict-1",
+            status: "IN_PROGRESS",
+            attempt_mode: "EXAM",
+            duration_minutes: 30,
+            started_at: new Date().toISOString(),
+            expires_at: null,
+            server_time: new Date().toISOString(),
+            questions: [
+              {
+                question_id: "q-conflict",
+                order_index: 1,
+                saved_answer: {
+                  selected_option_id: "opt-old",
+                  is_marked_for_review: false,
+                  version: 1,
+                },
+              },
+            ],
+          },
+          isOnline: true,
+          isGuest: false,
+        });
+
+        await useExamStore.getState().selectOption("q-conflict", "opt-newer");
+
+        assert.strictEqual(calls.length, 2, "Should retry autosave once after 409 conflict");
+        assert.strictEqual(calls[0].version, 2);
+        assert.strictEqual(calls[1].version, 8, "Retry version must jump past server current_version 7");
+        assert.strictEqual(calls[1].selected_option_id, "opt-newer");
+
+        const updatedQ = useExamStore.getState().session.questions[0];
+        assert.strictEqual(updatedQ.saved_answer.selected_option_id, "opt-newer");
+        assert.strictEqual(updatedQ.saved_answer.version, 8);
+        assert.strictEqual(useExamStore.getState().syncStatus, "SAVED");
+      } finally {
+        apiClient.autosaveAnswer = prevAutosave;
+      }
+    });
+
+    it("2.10 executeExamSubmission flushes wb_offline_sync_queue before submitAttempt", async () => {
+      const { executeExamSubmission } = require(path.resolve(__dirname, "../../src/lib/exam-submission"));
+      const prevBatchSync = apiClient.batchSyncAnswers;
+      const prevSubmit = apiClient.submitAttempt;
+      const callOrder = [];
+
+      apiClient.batchSyncAnswers = async (attemptId, answers) => {
+        callOrder.push(`batchSync:${attemptId}:${answers.length}`);
+        return { synced: answers.length };
+      };
+      apiClient.submitAttempt = async (attemptId) => {
+        callOrder.push(`submit:${attemptId}`);
+        return { attempt_id: attemptId, status: "SUBMITTED" };
+      };
+
+      const pushedRoutes = [];
+      const mockRouter = {
+        push: (href) => pushedRoutes.push(href),
+      };
+
+      try {
+        global.localStorage.setItem(
+          "wb_offline_sync_queue",
+          JSON.stringify([
+            {
+              question_id: "q-queued-1",
+              selected_option_id: "opt-A",
+              is_marked_for_review: false,
+              version: 3,
+              client_timestamp: new Date().toISOString(),
+            },
+          ])
+        );
+
+        useExamStore.setState({
+          session: {
+            attempt_id: "att-submit-flush-1",
+            exam_id: "exam-submit-flush-1",
+            status: "IN_PROGRESS",
+            attempt_mode: "EXAM",
+            duration_minutes: 30,
+            started_at: new Date().toISOString(),
+            expires_at: null,
+            server_time: new Date().toISOString(),
+            questions: [
+              {
+                question_id: "q-queued-1",
+                order_index: 1,
+                saved_answer: {
+                  selected_option_id: "opt-A",
+                  is_marked_for_review: false,
+                  version: 3,
+                },
+              },
+            ],
+          },
+          isOnline: true,
+          isGuest: false,
+          queuedCount: 1,
+          isSubmitting: false,
+          syncError: null,
+          submitError: null,
+        });
+
+        await executeExamSubmission(mockRouter);
+
+        assert.deepStrictEqual(callOrder, [
+          "batchSync:att-submit-flush-1:1",
+          "submit:att-submit-flush-1",
+        ]);
+        assert.strictEqual(useExamStore.getState().queuedCount, 0);
+        assert.deepStrictEqual(
+          JSON.parse(global.localStorage.getItem("wb_offline_sync_queue") || "[]"),
+          []
+        );
+        assert.deepStrictEqual(pushedRoutes, [
+          "/exam/exam-submit-flush-1/result?attempt_id=att-submit-flush-1",
+        ]);
+      } finally {
+        apiClient.batchSyncAnswers = prevBatchSync;
+        apiClient.submitAttempt = prevSubmit;
+      }
+    });
   });
 
   // ===========================================================================

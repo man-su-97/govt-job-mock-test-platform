@@ -38,6 +38,7 @@ export async function generateMetadata({
 
   if (!exam) {
     return {
+      metadataBase: new URL(canonicalOrigin),
       title: fallbackTitle,
       description: fallbackDescription,
       alternates: {
@@ -72,6 +73,7 @@ export async function generateMetadata({
     : fallbackDescription;
 
   return {
+    metadataBase: new URL(canonicalOrigin),
     title: pageTitle,
     description,
     alternates: {

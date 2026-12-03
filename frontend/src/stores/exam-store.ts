@@ -105,6 +105,66 @@ function saveQueuedItems(items: PendingAutosaveItem[]) {
   } catch {}
 }
 
+function enqueueOfflineItem(item: PendingAutosaveItem): PendingAutosaveItem[] {
+  const nextQueue = getQueuedItems().filter((q) => q.question_id !== item.question_id);
+  nextQueue.push(item);
+  saveQueuedItems(nextQueue);
+  return nextQueue;
+}
+
+function extractConflictVersion(err: any): number | null {
+  if (typeof err?.currentVersion === "number" && !Number.isNaN(err.currentVersion)) {
+    return err.currentVersion;
+  }
+  const msg = String(err?.detail || err?.message || "");
+  const match = msg.match(/(?:current version|existing)\s+(\d+)/i);
+  if (match) {
+    return Number(match[1]);
+  }
+  return null;
+}
+
+async function syncAnswerWithRecovery(
+  attemptId: string,
+  payloadItem: PendingAutosaveItem,
+  onVersionBumped: (bumpedVersion: number) => void
+): Promise<{ ok: true } | { ok: false; queuedCount: number; item: PendingAutosaveItem }> {
+  const send = (item: PendingAutosaveItem) =>
+    apiClient.autosaveAnswer(attemptId, {
+      question_id: item.question_id,
+      selected_option_id: item.selected_option_id,
+      is_marked_for_review: item.is_marked_for_review,
+      version: item.version,
+      time_spent_seconds: item.time_spent_seconds,
+    });
+
+  try {
+    await send(payloadItem);
+    return { ok: true };
+  } catch (err: any) {
+    if (err?.status === 409) {
+      const serverVersion = extractConflictVersion(err) ?? payloadItem.version;
+      const bumpedVersion = Math.max(payloadItem.version, serverVersion) + 1;
+      onVersionBumped(bumpedVersion);
+      const retryItem: PendingAutosaveItem = {
+        ...payloadItem,
+        version: bumpedVersion,
+        client_timestamp: new Date().toISOString(),
+      };
+      try {
+        await send(retryItem);
+        return { ok: true };
+      } catch {
+        const queued = enqueueOfflineItem(retryItem);
+        return { ok: false, queuedCount: queued.length, item: retryItem };
+      }
+    }
+
+    const queued = enqueueOfflineItem(payloadItem);
+    return { ok: false, queuedCount: queued.length, item: payloadItem };
+  }
+}
+
 export const useExamStore = create<ExamStoreState>((set, get) => ({
   session: null,
   currentIndex: 0,
@@ -251,9 +311,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     if (!isOnline) {
       // Offline: Enqueue immediately to localStorage
-      const currentQueue = getQueuedItems().filter((item) => item.question_id !== questionId);
-      currentQueue.push(payloadItem);
-      saveQueuedItems(currentQueue);
+      const currentQueue = enqueueOfflineItem(payloadItem);
 
       set({
         isSaving: false,
@@ -271,25 +329,33 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       return;
     }
 
-    try {
-      await apiClient.autosaveAnswer(session.attempt_id, {
-        question_id: questionId,
-        selected_option_id: optionId,
-        is_marked_for_review: targetQuestion.saved_answer.is_marked_for_review,
-        version: targetQuestion.saved_answer.version,
-        time_spent_seconds: 5,
-      });
-      set({ isSaving: false, syncStatus: "SAVED" });
-    } catch (err: any) {
-      // Enqueue to offline sync queue on network error
-      const currentQueue = getQueuedItems().filter((item) => item.question_id !== questionId);
-      currentQueue.push(payloadItem);
-      saveQueuedItems(currentQueue);
+    const result = await syncAnswerWithRecovery(
+      session.attempt_id,
+      payloadItem,
+      (bumpedVersion) => {
+        set((state) => {
+          if (!state.session) return state;
+          return {
+            session: {
+              ...state.session,
+              questions: state.session.questions.map((q) =>
+                q.question_id === questionId
+                  ? { ...q, saved_answer: { ...q.saved_answer, version: bumpedVersion } }
+                  : q
+              ),
+            },
+          };
+        });
+      }
+    );
 
+    if (result.ok) {
+      set({ isSaving: false, syncStatus: "SAVED", saveError: null });
+    } else {
       set({
         isSaving: false,
         syncStatus: "OFFLINE_QUEUED",
-        queuedCount: currentQueue.length,
+        queuedCount: result.queuedCount,
         saveError: "Offline: Saving answers locally",
       });
     }
@@ -337,36 +403,43 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       client_timestamp: new Date().toISOString(),
     };
 
-    if (isOnline) {
-      try {
-        await apiClient.autosaveAnswer(session.attempt_id, {
-          question_id: questionId,
-          selected_option_id: null,
-          is_marked_for_review: targetQuestion.saved_answer.is_marked_for_review,
-          version: targetQuestion.saved_answer.version,
-          time_spent_seconds: 2,
-        });
-        set({ isSaving: false, syncStatus: "SAVED" });
-      } catch (err: any) {
-        const currentQueue = getQueuedItems().filter((item) => item.question_id !== questionId);
-        currentQueue.push(payloadItem);
-        saveQueuedItems(currentQueue);
-
-        set({
-          isSaving: false,
-          syncStatus: "OFFLINE_QUEUED",
-          queuedCount: currentQueue.length,
-        });
-      }
-    } else {
-      const currentQueue = getQueuedItems().filter((item) => item.question_id !== questionId);
-      currentQueue.push(payloadItem);
-      saveQueuedItems(currentQueue);
-
+    if (!isOnline) {
+      const currentQueue = enqueueOfflineItem(payloadItem);
       set({
         isSaving: false,
         syncStatus: "OFFLINE_QUEUED",
         queuedCount: currentQueue.length,
+      });
+      return;
+    }
+
+    const result = await syncAnswerWithRecovery(
+      session.attempt_id,
+      payloadItem,
+      (bumpedVersion) => {
+        set((state) => {
+          if (!state.session) return state;
+          return {
+            session: {
+              ...state.session,
+              questions: state.session.questions.map((q) =>
+                q.question_id === questionId
+                  ? { ...q, saved_answer: { ...q.saved_answer, version: bumpedVersion } }
+                  : q
+              ),
+            },
+          };
+        });
+      }
+    );
+
+    if (result.ok) {
+      set({ isSaving: false, syncStatus: "SAVED", saveError: null });
+    } else {
+      set({
+        isSaving: false,
+        syncStatus: "OFFLINE_QUEUED",
+        queuedCount: result.queuedCount,
       });
     }
   },
@@ -399,16 +472,43 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       return;
     }
 
-    if (isOnline) {
-      try {
-        await apiClient.autosaveAnswer(session.attempt_id, {
-          question_id: questionId,
-          selected_option_id: targetQuestion.saved_answer.selected_option_id,
-          is_marked_for_review: targetQuestion.saved_answer.is_marked_for_review,
-          version: targetQuestion.saved_answer.version,
-          time_spent_seconds: 1,
+    const payloadItem: PendingAutosaveItem = {
+      question_id: questionId,
+      selected_option_id: targetQuestion.saved_answer.selected_option_id,
+      is_marked_for_review: targetQuestion.saved_answer.is_marked_for_review,
+      version: targetQuestion.saved_answer.version,
+      time_spent_seconds: 1,
+      client_timestamp: new Date().toISOString(),
+    };
+
+    if (!isOnline) {
+      const currentQueue = enqueueOfflineItem(payloadItem);
+      set({ syncStatus: "OFFLINE_QUEUED", queuedCount: currentQueue.length });
+      return;
+    }
+
+    const result = await syncAnswerWithRecovery(
+      session.attempt_id,
+      payloadItem,
+      (bumpedVersion) => {
+        set((state) => {
+          if (!state.session) return state;
+          return {
+            session: {
+              ...state.session,
+              questions: state.session.questions.map((q) =>
+                q.question_id === questionId
+                  ? { ...q, saved_answer: { ...q.saved_answer, version: bumpedVersion } }
+                  : q
+              ),
+            },
+          };
         });
-      } catch {}
+      }
+    );
+
+    if (!result.ok) {
+      set({ syncStatus: "OFFLINE_QUEUED", queuedCount: result.queuedCount });
     }
   },
 

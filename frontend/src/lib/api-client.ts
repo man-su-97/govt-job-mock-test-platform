@@ -135,6 +135,24 @@ class ApiClient {
     return headers;
   }
 
+  private async throwApiError(res: Response, fallbackMsg: string): Promise<never> {
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      this.logout();
+    }
+    const detail = typeof err?.detail === "string" ? err.detail : undefined;
+    const error = new Error(detail || fallbackMsg) as any;
+    error.status = res.status;
+    error.detail = detail;
+    if (res.status === 409 && detail) {
+      const match = detail.match(/(?:current version|existing)\s+(\d+)/i);
+      if (match) {
+        error.currentVersion = Number(match[1]);
+      }
+    }
+    throw error;
+  }
+
   // --- Auth API ---
   async login(email: string, password: string): Promise<AuthResponse> {
     const url = `${getApiBaseUrl()}/auth/login`;
@@ -185,7 +203,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      throw new Error("Failed to fetch user profile");
+      await this.throwApiError(res, "Failed to fetch user profile");
     }
     return res.json();
   }
@@ -201,8 +219,7 @@ class ApiClient {
       body: JSON.stringify(data),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Failed to update profile");
+      await this.throwApiError(res, "Failed to update profile");
     }
     return res.json();
   }
@@ -224,8 +241,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Failed to load wallet history");
+      await this.throwApiError(res, "Failed to load wallet history");
     }
     return res.json();
   }
@@ -249,8 +265,7 @@ class ApiClient {
       }),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Failed to redeem voucher code");
+      await this.throwApiError(res, "Failed to redeem voucher code");
     }
     return res.json();
   }
@@ -469,7 +484,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      throw new Error("Failed to load dashboard summary");
+      await this.throwApiError(res, "Failed to load dashboard summary");
     }
     return res.json();
   }
@@ -579,8 +594,7 @@ class ApiClient {
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Autosave failed");
+      await this.throwApiError(res, "Autosave failed");
     }
     return res.json();
   }
@@ -592,8 +606,7 @@ class ApiClient {
       body: JSON.stringify({ client_submit_time: new Date().toISOString() }),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Submission failed");
+      await this.throwApiError(res, "Submission failed");
     }
     return res.json();
   }
@@ -603,8 +616,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Failed to load results");
+      await this.throwApiError(res, "Failed to load results");
     }
     return res.json();
   }
@@ -615,7 +627,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      throw new Error("Failed to load attempt history");
+      await this.throwApiError(res, "Failed to load attempt history");
     }
     return res.json();
   }
@@ -629,7 +641,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      throw new Error("Failed to load mistakes");
+      await this.throwApiError(res, "Failed to load mistakes");
     }
     return res.json();
   }
@@ -639,7 +651,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      throw new Error("Failed to load performance analytics");
+      await this.throwApiError(res, "Failed to load performance analytics");
     }
     return res.json();
   }
@@ -649,7 +661,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      throw new Error("Failed to load leaderboard");
+      await this.throwApiError(res, "Failed to load leaderboard");
     }
     return res.json();
   }
@@ -664,8 +676,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Failed to generate AI solution hint");
+      await this.throwApiError(res, "Failed to generate AI solution hint");
     }
     return res.json();
   }
@@ -675,7 +686,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      throw new Error("Failed to load advanced analytics");
+      await this.throwApiError(res, "Failed to load advanced analytics");
     }
     return res.json();
   }
@@ -688,8 +699,7 @@ class ApiClient {
       body: JSON.stringify({ answers }),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Batch sync failed");
+      await this.throwApiError(res, "Batch sync failed");
     }
     return res.json();
   }
@@ -709,8 +719,7 @@ class ApiClient {
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Failed to claim guest attempt");
+      await this.throwApiError(res, "Failed to claim guest attempt");
     }
     return res.json();
   }
@@ -765,8 +774,7 @@ class ApiClient {
       body: JSON.stringify({ plan_id: planId }),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || "Failed to initialize checkout order");
+      await this.throwApiError(res, "Failed to initialize checkout order");
     }
     return res.json();
   }
