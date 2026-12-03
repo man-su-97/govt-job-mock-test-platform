@@ -93,6 +93,7 @@ const { PricingPlansGrid } = require(path.resolve(__dirname, "../../src/features
 const { buildExamSharePayload } = require(path.resolve(__dirname, "../../src/lib/share-exam.ts"));
 const { ShareExamButton } = require(path.resolve(__dirname, "../../src/components/exam/ShareExamButton.tsx"));
 const { resolveAuthRedirect } = require(path.resolve(__dirname, "../../src/lib/auth-redirect.ts"));
+const { getApiBaseUrl } = require(path.resolve(__dirname, "../../src/lib/api-client.ts"));
 const { ScorecardView } = require(path.resolve(__dirname, "../../src/features/results/ScorecardView.tsx"));
 
 describe("ParikshaGrid E2E Suite", () => {
@@ -1027,6 +1028,58 @@ describe("ParikshaGrid E2E Suite", () => {
 
       const unsafe2 = resolveAuthRedirect(new URLSearchParams("next=https://evil.com/phish"));
       assert.strictEqual(unsafe2.destinationUrl, "/dashboard");
+    });
+
+    it("7.5 getApiBaseUrl uses same-origin /api/v1 proxy in browser and handles malformed URLs safely", () => {
+      const prevPub = process.env.NEXT_PUBLIC_API_URL;
+      const prevDirect = process.env.NEXT_PUBLIC_DIRECT_API;
+      try {
+        process.env.NEXT_PUBLIC_API_URL = "https://parikshagrid-api.onrender.com/api/v1";
+        delete process.env.NEXT_PUBLIC_DIRECT_API;
+        assert.strictEqual(getApiBaseUrl(), "/api/v1");
+
+        process.env.NEXT_PUBLIC_DIRECT_API = "true";
+        assert.strictEqual(getApiBaseUrl(), "https://parikshagrid-api.onrender.com/api/v1");
+
+        process.env.NEXT_PUBLIC_API_URL = "parikshagrid-api.onrender.com";
+        assert.strictEqual(getApiBaseUrl(), "/api/v1");
+      } finally {
+        if (prevPub === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+        else process.env.NEXT_PUBLIC_API_URL = prevPub;
+        if (prevDirect === undefined) delete process.env.NEXT_PUBLIC_DIRECT_API;
+        else process.env.NEXT_PUBLIC_DIRECT_API = prevDirect;
+      }
+    });
+
+    it("7.6 Wallet endpoint, deep-links, and coupon redemption wiring are accurate", () => {
+      const fs = require("fs");
+      const apiClientSrc = fs.readFileSync(
+        path.resolve(__dirname, "../../src/lib/api-client.ts"),
+        "utf8"
+      );
+      assert.ok(apiClientSrc.includes("/users/me/wallet"), "getWalletHistory must call /users/me/wallet");
+      assert.strictEqual(apiClientSrc.includes("/promotions/wallet"), false, "Stale /promotions/wallet route should be removed");
+      assert.ok(apiClientSrc.includes("/coupons/redeem"), "redeemCoupon must call /coupons/redeem");
+
+      const dashSrc = fs.readFileSync(
+        path.resolve(__dirname, "../../src/features/dashboard/DashboardView.tsx"),
+        "utf8"
+      );
+      assert.ok(dashSrc.includes("result?attempt_id="), "DashboardView must link with ?attempt_id=");
+      assert.strictEqual(dashSrc.includes("result?attempt="), false, "Stale ?attempt= param must be removed");
+
+      const profileSrc = fs.readFileSync(
+        path.resolve(__dirname, "../../src/features/profile/StudentProfileView.tsx"),
+        "utf8"
+      );
+      assert.ok(profileSrc.includes("coupon-redeem-form"), "StudentProfileView must include coupon redemption form");
+      assert.ok(profileSrc.includes("/result?attempt_id="), "StudentProfileView must link with /result?attempt_id=");
+
+      const scorecardSrc = fs.readFileSync(
+        path.resolve(__dirname, "../../src/features/results/ScorecardView.tsx"),
+        "utf8"
+      );
+      assert.strictEqual(scorecardSrc.includes("claimGuestAttempt"), false, "Obsolete guest claim modal should be removed from ScorecardView");
     });
   });
 });

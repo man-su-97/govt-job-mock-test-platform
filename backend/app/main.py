@@ -1,4 +1,5 @@
 import asyncio
+import re
 import uuid
 from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request, status
@@ -395,10 +396,32 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS setup configured via BACKEND_CORS_ORIGINS environment variable
+_CORS_ORIGIN_PATTERN = (
+    re.compile(settings.CORS_ORIGIN_REGEX) if settings.CORS_ORIGIN_REGEX else None
+)
+
+
+def _apply_cors_headers_if_allowed(request: Request, response: JSONResponse) -> JSONResponse:
+    """Ensures error responses also carry CORS headers for permitted origins."""
+    origin = request.headers.get("origin")
+    if not origin:
+        return response
+    is_allowed = origin in settings.allowed_cors_origins or (
+        _CORS_ORIGIN_PATTERN is not None and bool(_CORS_ORIGIN_PATTERN.fullmatch(origin))
+    )
+    if is_allowed:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        if "vary" not in {k.lower() for k in response.headers.keys()}:
+            response.headers["Vary"] = "Origin"
+    return response
+
+
+# CORS setup configured for localhost, configured origins, Vercel previews, and custom domain
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.BACKEND_CORS_ORIGINS,
+    allow_origins=settings.allowed_cors_origins,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -407,10 +430,11 @@ app.add_middleware(
 
 @app.exception_handler(DomainException)
 async def domain_exception_handler(request: Request, exc: DomainException):
-    return JSONResponse(
+    resp = JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail},
     )
+    return _apply_cors_headers_if_allowed(request, resp)
 
 
 @app.exception_handler(Exception)
@@ -425,14 +449,16 @@ async def global_exception_handler(request: Request, exc: Exception):
         exc_info=True,
     )
     if settings.ENVIRONMENT.lower() == "production":
-        return JSONResponse(
+        resp = JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={"detail": "An internal server error occurred. Please contact support."},
         )
-    return JSONResponse(
+        return _apply_cors_headers_if_allowed(request, resp)
+    resp = JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": f"An unexpected error occurred: {str(exc)}"},
     )
+    return _apply_cors_headers_if_allowed(request, resp)
 
 
 @app.get("/health", tags=["Health"])

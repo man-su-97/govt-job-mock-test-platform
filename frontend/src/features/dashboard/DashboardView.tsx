@@ -585,7 +585,7 @@ export const DashboardView: React.FC = () => {
                     </div>
 
                     <Link
-                      href={`/exam/${attempt.exam_id}/result?attempt=${attempt.attempt_id}`}
+                      href={`/exam/${attempt.exam_id}/result?attempt_id=${attempt.attempt_id}`}
                       className="text-xs font-bold text-primary-600 hover:text-primary-800 whitespace-nowrap flex items-center gap-0.5 min-h-[44px] px-1"
                     >
                       {t("dash.view")} <ChevronRight className="w-3.5 h-3.5" />

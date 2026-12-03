@@ -212,11 +212,21 @@ export interface TopicAccuracyItem {
 
 export interface ScoreTrendItem {
   attempt_id: string;
+  exam_id?: string;
   exam_title: string;
   date: string;
   score: number;
   total_marks: number;
   percentage: number;
+}
+
+export interface CouponRedeemResponse {
+  success: boolean;
+  code: string;
+  credits_granted: number;
+  new_balance: number;
+  message: string;
+  redeemed_at: string;
 }
 
 export interface SpeedMetrics {

@@ -28,6 +28,7 @@ class TopicAccuracyItem(BaseModel):
 
 class ScoreTrendItem(BaseModel):
     attempt_id: uuid.UUID
+    exam_id: Optional[uuid.UUID] = None
     exam_title: str
     date: str
     score: float
@@ -216,6 +217,7 @@ async def get_my_advanced_analytics(
             trends.append(
                 ScoreTrendItem(
                     attempt_id=a.id,
+                    exam_id=getattr(a, "exam_id", None) or getattr(a.exam, "id", None),
                     exam_title=a.exam.title_en,
                     date=date_str,
                     score=score_val,

@@ -2,20 +2,16 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CheckCircle,
   XCircle,
   MinusCircle,
-  Clock,
-  Award,
   ChevronDown,
   ChevronUp,
   RotateCcw,
   Sparkles,
   Trophy,
-  UserCheck,
   Languages,
   BookOpen,
   Bookmark,
@@ -26,7 +22,6 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { FormattedQuestionText } from "@/components/ui/FormattedQuestionText";
 import { ConfettiCelebration } from "@/components/ui/ConfettiCelebration";
-import { apiClient } from "@/lib/api-client";
 import { ShareExamButton } from "@/components/exam/ShareExamButton";
 
 export interface ScorecardViewProps {
@@ -36,9 +31,7 @@ export interface ScorecardViewProps {
 
 export const ScorecardView: React.FC<ScorecardViewProps> = ({
   result,
-  isGuest = false,
 }) => {
-  const router = useRouter();
   type FilterType = "ALL" | "INCORRECT" | "CORRECT" | "NOT_ANSWERED" | "MARKED_FOR_REVIEW";
   const [filter, setFilter] = useState<FilterType>("ALL");
   const [lang, setLang] = useState<"bn" | "en">("bn");
@@ -76,16 +69,6 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
     });
   };
 
-  // Claim guest modal state
-  const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"SIGNUP" | "LOGIN">("SIGNUP");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [isClaiming, setIsClaiming] = useState(false);
-  const [claimError, setClaimError] = useState<string | null>(null);
-  const [claimSuccess, setClaimSuccess] = useState(false);
-
   const markedForReviewCount = result.questions.filter((q) => Boolean(q.is_marked_for_review)).length;
   const hasMarkedForReview = markedForReviewCount > 0;
 
@@ -101,48 +84,6 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
   const minutesTaken = Math.floor(result.time_taken_seconds / 60);
   const secondsTaken = result.time_taken_seconds % 60;
   const isHighScore = result.accuracy_percentage >= 80;
-
-  // Handle conversion: register/login and claim attempt
-  const handleClaimAttempt = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsClaiming(true);
-    setClaimError(null);
-
-    try {
-      if (authMode === "SIGNUP") {
-        await apiClient.signup(email, password, fullName || "WB Aspirant");
-      } else {
-        await apiClient.login(email, password);
-      }
-
-      let payload = {
-        exam_id: result.exam_id,
-        time_taken_seconds: result.time_taken_seconds,
-        answers: result.questions.map((q) => ({
-          question_id: q.question_id,
-          selected_option_id: q.user_selected_option_id,
-        })),
-      };
-
-      if (typeof window !== "undefined") {
-        const stored = sessionStorage.getItem(`wb_guest_payload_${result.attempt_id}`);
-        if (stored) {
-          try {
-            payload = JSON.parse(stored);
-          } catch {}
-        }
-      }
-
-      await apiClient.claimGuestAttempt(payload);
-      setClaimSuccess(true);
-      setTimeout(() => {
-        router.push("/profile");
-      }, 1500);
-    } catch (err: any) {
-      setClaimError(err.message || "Failed to link attempt. Please check your credentials.");
-      setIsClaiming(false);
-    }
-  };
 
   return (
     <div className="space-y-6 pb-24 pt-4 px-4 sm:px-6 md:px-8 w-full max-w-3xl mx-auto">
@@ -180,37 +121,6 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
           <span>{lang === "en" ? "বাংলা" : "ENG"}</span>
         </button>
       </div>
-
-      {/* ── Guest Conversion Hook Banner ─────────────────────────────────── */}
-      {isGuest && (
-        <div className="bg-gradient-to-r from-amber-500 to-amber-600 text-white rounded-2xl p-4 shadow-sm space-y-2.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-0.5">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-100 flex items-center gap-1">
-                <Trophy className="w-3.5 h-3.5" /> {isPractice ? "Practice Drill Completed" : "Guest Mock Completed"}
-              </span>
-              <h2 className="text-sm font-extrabold text-white">
-                Save Score &amp; Mistakes to My Profile
-              </h2>
-              <p className="text-xs text-amber-100 leading-snug">
-                {isPractice
-                  ? "Save your answers to your Mistakes Notebook and track your subject progress over time."
-                  : "Track your All-Bengal rank, bookmark wrong answers to your Mistakes Notebook, and view progress over time."}
-              </p>
-            </div>
-            <Sparkles className="w-8 h-8 text-amber-200 flex-shrink-0" />
-          </div>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setIsClaimModalOpen(true)}
-            className="w-full text-xs font-extrabold bg-white text-amber-900 hover:bg-amber-50 border-white min-h-[42px] shadow-2xs"
-          >
-            Save Attempt to My Profile →
-          </Button>
-        </div>
-      )}
 
       {/* ── Hero Section (Dark Sleek Tablet Card) ─────────────────────────── */}
       <div
@@ -578,115 +488,6 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({
           );
         })}
       </div>
-
-      {/* ── Guest Claim Modal ─────────────────────────────────────────────── */}
-      {isClaimModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <div className="flex items-center space-x-2">
-                <UserCheck className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-sm font-extrabold text-slate-900">
-                  {authMode === "SIGNUP" ? "Create Free Aspirant Account" : "Sign In to Record Score"}
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsClaimModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            {claimSuccess ? (
-              <div className="py-6 text-center space-y-2">
-                <CheckCircle className="w-10 h-10 text-emerald-600 mx-auto animate-bounce" />
-                <h4 className="text-sm font-bold text-slate-900">Attempt Successfully Linked!</h4>
-                <p className="text-xs text-slate-500">Redirecting to your student profile...</p>
-              </div>
-            ) : (
-              <form onSubmit={handleClaimAttempt} className="space-y-3">
-                <p className="text-xs text-slate-500 leading-snug">
-                  {isPractice
-                    ? `Save your ${result.score} score, track your progress, and store questions in your Mistakes Notebook.`
-                    : `Save your ${result.score} score, unlock your All-Bengal ranking, and store questions in your Mistakes Notebook.`}
-                </p>
-
-                {authMode === "SIGNUP" && (
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      Full Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Sourav Mondal"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none"
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="aspirant@wbpsc.in"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                    Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="At least 6 characters"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none"
-                  />
-                </div>
-
-                {claimError && (
-                  <p className="text-xs text-red-600 bg-red-50 p-2 rounded border border-red-200">
-                    {claimError}
-                  </p>
-                )}
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  isLoading={isClaiming}
-                  className="w-full text-xs font-extrabold min-h-[44px] bg-emerald-600 hover:bg-emerald-700 shadow-sm"
-                >
-                  {authMode === "SIGNUP" ? "Register & Save to Profile" : "Sign In & Save to Profile"}
-                </Button>
-
-                <div className="text-center pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode(authMode === "SIGNUP" ? "LOGIN" : "SIGNUP")}
-                    className="text-xs font-bold text-emerald-600 hover:text-emerald-800"
-                  >
-                    {authMode === "SIGNUP"
-                      ? "Already have an account? Sign In"
-                      : "New aspirant? Create account"}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

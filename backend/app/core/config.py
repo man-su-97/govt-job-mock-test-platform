@@ -1,6 +1,17 @@
+import json
 from typing import List, Union
 from pydantic import AnyHttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+DEFAULT_CORS_ORIGINS: List[str] = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+]
+DEFAULT_CORS_ORIGIN_REGEX = (
+    r"^https://parikshagrid-client(-[a-z0-9-]+)?\.vercel\.app$"
+    r"|^https://([a-z0-9-]+\.)?parikshagrid\.in$"
+)
 
 
 class Settings(BaseSettings):
@@ -21,18 +32,35 @@ class Settings(BaseSettings):
     GUEST_IDENTITY_IP_MINUTE_LIMIT: int = 20  # Max new identities generated per IP per minute
 
     # CORS
-    BACKEND_CORS_ORIGINS: List[str] = [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ]
+    BACKEND_CORS_ORIGINS: List[str] = list(DEFAULT_CORS_ORIGINS)
+    CORS_ORIGINS: List[str] = []
+    CORS_ORIGIN_REGEX: str = DEFAULT_CORS_ORIGIN_REGEX
 
-    @field_validator("BACKEND_CORS_ORIGINS", mode="before")
+    @field_validator("BACKEND_CORS_ORIGINS", "CORS_ORIGINS", mode="before")
+    @classmethod
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
-        if isinstance(v, str) and not v.startswith("["):
-            return [i.strip() for i in v.split(",")]
-        elif isinstance(v, (list, str)):
-            return v  # type: ignore
+        if isinstance(v, str):
+            trimmed = v.strip()
+            if not trimmed:
+                return []
+            if trimmed.startswith("["):
+                parsed = json.loads(trimmed)
+                if isinstance(parsed, list):
+                    return [str(i).strip().rstrip("/") for i in parsed if str(i).strip()]
+            return [i.strip().rstrip("/") for i in trimmed.split(",") if i.strip()]
+        elif isinstance(v, list):
+            return [str(i).strip().rstrip("/") for i in v if str(i).strip()]
         raise ValueError(v)
+
+    @property
+    def allowed_cors_origins(self) -> List[str]:
+        """Merges default local origins, BACKEND_CORS_ORIGINS, and CORS_ORIGINS without duplicates."""
+        merged: List[str] = []
+        for origin in [*DEFAULT_CORS_ORIGINS, *self.BACKEND_CORS_ORIGINS, *self.CORS_ORIGINS]:
+            normalized = origin.strip().rstrip("/")
+            if normalized and normalized not in merged:
+                merged.append(normalized)
+        return merged
 
     # AI Model Providers (Gemini / OpenAI gpt-4o-mini)
     GEMINI_API_KEY: str = ""

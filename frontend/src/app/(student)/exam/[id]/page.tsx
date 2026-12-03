@@ -1,27 +1,15 @@
 import type { Metadata } from "next";
 import { siteConfig } from "@/config/site";
+import { getApiBaseUrl } from "@/lib/api-client";
 import { ExamListItem } from "@/types";
 import ExamSessionClient from "./ExamSessionClient";
-
-function getServerApiBaseUrl(): string {
-  const internal = process.env.INTERNAL_API_URL?.trim().replace(/\/+$/, "");
-  if (internal && /^https?:\/\//i.test(internal)) {
-    return internal.endsWith("/api/v1") ? internal : `${internal}/api/v1`;
-  }
-  const pub = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
-  if (pub && /^https?:\/\//i.test(pub)) {
-    return pub.endsWith("/api/v1") ? pub : `${pub}/api/v1`;
-  }
-  const host = process.env.HOSTNAME ? "http://backend:8000" : "http://localhost:8000";
-  return `${host}/api/v1`;
-}
 
 async function fetchPublicExamMetadata(examId: string): Promise<ExamListItem | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2500);
   try {
     const res = await fetch(
-      `${getServerApiBaseUrl()}/exams/${encodeURIComponent(examId)}`,
+      `${getApiBaseUrl()}/exams/${encodeURIComponent(examId)}`,
       {
         signal: controller.signal,
         next: { revalidate: 60 },

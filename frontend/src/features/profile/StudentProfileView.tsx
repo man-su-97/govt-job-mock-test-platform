@@ -90,6 +90,14 @@ export const StudentProfileView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"OVERVIEW" | "MISTAKES" | "HISTORY" | "LEADERBOARD">("OVERVIEW");
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
 
+  // Coupon / Voucher redemption state
+  const [couponCode, setCouponCode] = useState("");
+  const [isRedeemingCoupon, setIsRedeemingCoupon] = useState(false);
+  const [couponFeedback, setCouponFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
   // Edit Profile modal state
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editFullName, setEditFullName] = useState("");
@@ -182,6 +190,64 @@ export const StudentProfileView: React.FC = () => {
     setIsLoggedIn(false);
     setUserProfile(null);
     router.push("/login");
+  };
+
+  const handleRedeemCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = couponCode.trim().toUpperCase();
+    if (!trimmed) {
+      setCouponFeedback({
+        type: "error",
+        text:
+          lang === "bn"
+            ? "অনুগ্রহ করে একটি ভাউচার বা কুপন কোড লিখুন।"
+            : "Please enter a voucher or coupon code.",
+      });
+      return;
+    }
+
+    setIsRedeemingCoupon(true);
+    setCouponFeedback(null);
+
+    try {
+      const res = await apiClient.redeemCoupon(trimmed);
+      const successMsg =
+        lang === "bn"
+          ? `অভিনন্দন! ${res.credits_granted}টি মক ক্রেডিট যোগ হয়েছে। নতুন ব্যালেন্স: ${res.new_balance}।`
+          : `Voucher redeemed! +${res.credits_granted} mock credits added. New balance: ${res.new_balance}.`;
+
+      setCouponFeedback({ type: "success", text: successMsg });
+      toast.success(successMsg);
+      setCouponCode("");
+
+      // Refresh wallet balance & ledger immediately
+      setUserProfile((prev) =>
+        prev ? { ...prev, mock_credits: res.new_balance } : prev
+      );
+      setAnalytics((prev) =>
+        prev ? { ...prev, mock_credits: res.new_balance } : prev
+      );
+      const freshWallet = await apiClient.getWalletHistory().catch(() => null);
+      if (freshWallet) {
+        setWalletData(freshWallet);
+      } else {
+        setWalletData((prev) =>
+          prev
+            ? { ...prev, current_balance: res.new_balance }
+            : { current_balance: res.new_balance, transactions: [] }
+        );
+      }
+    } catch (err: any) {
+      const errMsg =
+        err?.message ||
+        (lang === "bn"
+          ? "কুপন রিডিম করা যায়নি। কোডটি যাচাই করুন।"
+          : "Could not redeem voucher. Please check the code and try again.");
+      setCouponFeedback({ type: "error", text: errMsg });
+      toast.error(errMsg);
+    } finally {
+      setIsRedeemingCoupon(false);
+    }
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -432,6 +498,7 @@ export const StudentProfileView: React.FC = () => {
     }
     return history.slice(0, 5).map((h) => ({
       attempt_id: h.attempt_id,
+      exam_id: h.exam_id,
       exam_title: h.exam_title_en,
       exam_title_bn: h.exam_title_bn,
       date: h.submitted_at
@@ -1198,7 +1265,7 @@ export const StudentProfileView: React.FC = () => {
 
                             {test.attempt_id && (
                               <Link
-                                href={`/exam/${test.attempt_id}/result`}
+                                href={`/exam/${test.exam_id || test.attempt_id}/result?attempt_id=${test.attempt_id}`}
                                 className="p-2 text-slate-400 hover:text-brand-primary hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                                 title="View detailed scorecard and explanations"
                               >
@@ -1569,7 +1636,7 @@ export const StudentProfileView: React.FC = () => {
                         )}
 
                         <Link
-                          href={`/exam/${item.attempt_id}/result`}
+                          href={`/exam/${item.exam_id}/result?attempt_id=${item.attempt_id}`}
                           className="px-3.5 py-2 bg-brand-surface-base hover:bg-brand-primary-light text-brand-primary border border-slate-200 hover:border-brand-primary/30 text-xs font-bold rounded-xl transition-all inline-flex items-center gap-1.5 shadow-2xs"
                         >
                           <span>Scorecard</span>
@@ -1850,6 +1917,63 @@ export const StudentProfileView: React.FC = () => {
                 Each mock test deduction is strictly protected by transactional pessimistic locking.
               </p>
             </div>
+
+            {/* Redeem Voucher / Coupon Box (Single-Language EN / BN) */}
+            <form
+              onSubmit={handleRedeemCoupon}
+              data-testid="coupon-redeem-form"
+              className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+            >
+              <label
+                htmlFor="profile-coupon-input"
+                className={`text-xs font-extrabold text-slate-900 block ${
+                  lang === "bn" ? "font-bengali" : ""
+                }`}
+              >
+                {lang === "bn"
+                  ? "প্রোমো কোড বা ভাউচার রিডিম করুন"
+                  : "Redeem Promo or Voucher Code"}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="profile-coupon-input"
+                  type="text"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                  placeholder={lang === "bn" ? "যেমন: WBCS50" : "e.g. WBCS50"}
+                  maxLength={32}
+                  className="flex-1 min-w-0 px-3 py-2 text-xs font-bold uppercase tracking-wider bg-white border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/15"
+                />
+                <button
+                  type="submit"
+                  disabled={isRedeemingCoupon}
+                  data-testid="coupon-redeem-submit"
+                  className={`px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 min-h-[36px] ${
+                    lang === "bn" ? "font-bengali" : ""
+                  }`}
+                >
+                  {isRedeemingCoupon
+                    ? lang === "bn"
+                      ? "যাচাই হচ্ছে..."
+                      : "Applying..."
+                    : lang === "bn"
+                    ? "রিডিম করুন"
+                    : "Apply"}
+                </button>
+              </div>
+              {couponFeedback && (
+                <p
+                  role="status"
+                  className={`text-[11px] font-semibold leading-snug px-2.5 py-1.5 rounded-lg border ${
+                    couponFeedback.type === "success"
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-rose-50 text-rose-700 border-rose-200"
+                  } ${lang === "bn" ? "font-bengali" : ""}`}
+                >
+                  {couponFeedback.text}
+                </p>
+              )}
+            </form>
 
             {/* Wallet Transaction Ledger */}
             <div className="space-y-2">

@@ -7,6 +7,7 @@ import {
   AttemptSession,
   BusinessAnalyticsOverviewResponse,
   CategoryHierarchy,
+  CouponRedeemResponse,
   DashboardSummary,
   ExamListItem,
   LeaderboardResponse,
@@ -21,26 +22,58 @@ import {
   User,
 } from "@/types";
 
-export function getApiBaseUrl(): string {
-  let envUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (
-    envUrl &&
-    !envUrl.includes("localhost:8000") &&
-    !envUrl.includes("127.0.0.1:8000")
-  ) {
-    envUrl = envUrl.trim().replace(/\/+$/, "");
-    if (!envUrl.endsWith("/api/v1")) {
-      envUrl = `${envUrl}/api/v1`;
-    }
-    return envUrl;
-  }
-  // In browser, use same-origin relative path so Next.js rewrites proxy to backend
-  // Eliminates CORS, mixed-content, and localhost resolution errors over ngrok
-  if (typeof window !== "undefined") {
+function isValidApiPrefix(val: string): boolean {
+  return val.startsWith("/") || /^https?:\/\//i.test(val);
+}
+
+function normalizeApiV1Url(rawUrl: string): string {
+  const cleaned = rawUrl
+    .trim()
+    .replace(/^['"]+|['"]+$/g, "")
+    .replace(/\/+$/, "");
+  if (!cleaned || !isValidApiPrefix(cleaned)) {
     return "/api/v1";
   }
-  const serverTarget = process.env.INTERNAL_API_URL || (process.env.HOSTNAME ? "http://backend:8000" : "http://localhost:8000");
-  return `${serverTarget.replace(/\/+$/, "")}/api/v1`;
+  const withoutDuplicateSuffix = cleaned.replace(/(\/api\/v1)+$/i, "");
+  if (!withoutDuplicateSuffix) {
+    return "/api/v1";
+  }
+  return `${withoutDuplicateSuffix}/api/v1`;
+}
+
+export function getApiBaseUrl(): string {
+  // In browser, always route through same-origin Next.js proxy (/api/v1) to avoid
+  // cross-origin CORS preflights, unless explicitly opted into direct cross-origin calls.
+  if (typeof window !== "undefined") {
+    const directOptIn =
+      process.env.NEXT_PUBLIC_DIRECT_API === "true" ||
+      process.env.NEXT_PUBLIC_USE_DIRECT_API === "true";
+    const envUrl = process.env.NEXT_PUBLIC_API_URL;
+    if (directOptIn && envUrl && /^https?:\/\//i.test(envUrl.trim())) {
+      return normalizeApiV1Url(envUrl);
+    }
+    return "/api/v1";
+  }
+
+  const candidates = [
+    process.env.BACKEND_API_URL,
+    process.env.INTERNAL_API_URL,
+    process.env.NEXT_PUBLIC_API_URL,
+  ];
+  for (const raw of candidates) {
+    const cleaned = raw?.trim().replace(/^['"]+|['"]+$/g, "").replace(/\/+$/, "");
+    if (cleaned && /^https?:\/\//i.test(cleaned)) {
+      return normalizeApiV1Url(cleaned);
+    }
+  }
+
+  if (process.env.HOSTNAME) {
+    return "http://backend:8000/api/v1";
+  }
+  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+    return "https://parikshagrid-api.onrender.com/api/v1";
+  }
+  return "http://localhost:8000/api/v1";
 }
 
 export function buildApiUrl(path: string): URL {
@@ -187,11 +220,37 @@ class ApiClient {
       created_at: string;
     }>;
   }> {
-    const res = await fetch(`${getApiBaseUrl()}/promotions/wallet`, {
+    const res = await fetch(`${getApiBaseUrl()}/users/me/wallet`, {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      return { current_balance: 25, transactions: [] };
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to load wallet history");
+    }
+    return res.json();
+  }
+
+  async redeemCoupon(
+    code: string,
+    idempotencyKey?: string
+  ): Promise<CouponRedeemResponse> {
+    const generatedKey =
+      idempotencyKey ||
+      (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `redeem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+
+    const res = await fetch(`${getApiBaseUrl()}/coupons/redeem`, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify({
+        code: code.trim().toUpperCase(),
+        idempotency_key: generatedKey,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to redeem voucher code");
     }
     return res.json();
   }

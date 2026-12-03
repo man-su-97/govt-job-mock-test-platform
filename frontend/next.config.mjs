@@ -1,13 +1,28 @@
 /** @type {import('next').NextConfig} */
-const rawInternalUrl = (process.env.INTERNAL_API_URL || '')
-  .trim()
-  .replace(/^['"]+|['"]+$/g, '')
-  .trim()
-  .replace(/\/+$/, '');
+function resolveBackendTarget() {
+  const candidates = [
+    process.env.BACKEND_API_URL,
+    process.env.INTERNAL_API_URL,
+    process.env.NEXT_PUBLIC_API_URL,
+  ];
+  for (const raw of candidates) {
+    const cleaned = (raw || '')
+      .trim()
+      .replace(/^['"]+|['"]+$/g, '')
+      .trim()
+      .replace(/\/+$/, '');
+    if (cleaned && /^https?:\/\//i.test(cleaned)) {
+      return cleaned.replace(/(\/api\/v1)+$/i, '').replace(/\/+$/, '');
+    }
+  }
+  if (process.env.HOSTNAME) return 'http://backend:8000';
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    return 'https://parikshagrid-api.onrender.com';
+  }
+  return 'http://localhost:8000';
+}
 
-const backendTarget =
-  rawInternalUrl ||
-  (process.env.HOSTNAME ? 'http://backend:8000' : 'http://localhost:8000');
+const backendTarget = resolveBackendTarget();
 
 const nextConfig = {
   reactStrictMode: true,

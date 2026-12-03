@@ -341,6 +341,8 @@ async def get_public_exam_session(
 
     now = utc_now()
     trial_id = uuid.uuid4()
+    is_practice = (mode and str(mode).upper() == "PRACTICE") or exam.exam_type == "TOPIC_PRACTICE"
+    resolved_mode = "PRACTICE" if is_practice else "EXAM"
 
     questions_payload: List[QuestionInAttempt] = []
     for eq in sorted(exam.exam_questions, key=lambda x: x.order_index):
@@ -355,7 +357,7 @@ async def get_public_exam_session(
                 option_key=opt.option_key,
                 text_en=opt.text_en,
                 text_bn=opt.text_bn,
-                is_correct=opt.is_correct,
+                is_correct=opt.is_correct if is_practice else None,
             )
             for opt in sorted(rev.options, key=lambda o: o.option_key)
         ]
@@ -376,9 +378,6 @@ async def get_public_exam_session(
                 ),
             )
         )
-
-    is_practice = (mode and str(mode).upper() == "PRACTICE") or exam.exam_type == "TOPIC_PRACTICE"
-    resolved_mode = "PRACTICE" if is_practice else "EXAM"
 
     return AttemptStartResponse(
         attempt_id=trial_id,

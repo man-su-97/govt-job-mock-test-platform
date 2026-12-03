@@ -294,6 +294,8 @@ class ExamEngineService:
 
         # Map answers for quick lookup
         answers_map = {ans.question_id: ans for ans in attempt.answers}
+        resolved_attempt_mode = getattr(attempt, "attempt_mode", validated_mode) or validated_mode
+        is_practice_mode = resolved_attempt_mode == "PRACTICE"
 
         # Build student-safe questions (served strictly from the attempt's snapshot to prevent mid-test drift)
         questions_payload: List[QuestionInAttempt] = []
@@ -307,7 +309,7 @@ class ExamEngineService:
                         option_key=opt["option_key"],
                         text_en=opt["text_en"],
                         text_bn=opt.get("text_bn"),
-                        is_correct=opt.get("is_correct", False),
+                        is_correct=opt.get("is_correct", False) if is_practice_mode else None,
                     )
                     for opt in q_info.get("options", [])
                 ]
@@ -342,7 +344,7 @@ class ExamEngineService:
                         option_key=opt.option_key,
                         text_en=opt.text_en,
                         text_bn=opt.text_bn,
-                        is_correct=opt.is_correct,
+                        is_correct=opt.is_correct if is_practice_mode else None,
                     )
                     for opt in sorted(revision.options, key=lambda o: o.option_key)
                 ]

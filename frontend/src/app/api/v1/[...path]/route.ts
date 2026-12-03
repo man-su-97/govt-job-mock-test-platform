@@ -3,20 +3,41 @@ import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const BACKEND_INTERNAL_URL =
-  process.env.INTERNAL_API_URL ||
-  (process.env.HOSTNAME ? "http://backend:8000" : "http://localhost:8000");
+function resolveBackendOrigin(): string {
+  const candidates = [
+    process.env.BACKEND_API_URL,
+    process.env.INTERNAL_API_URL,
+    process.env.NEXT_PUBLIC_API_URL,
+  ];
+  for (const raw of candidates) {
+    const cleaned = raw
+      ?.trim()
+      .replace(/^['"]+|['"]+$/g, "")
+      .replace(/\/+$/, "");
+    if (cleaned && /^https?:\/\//i.test(cleaned)) {
+      return cleaned.replace(/(\/api\/v1)+$/i, "").replace(/\/+$/, "");
+    }
+  }
+  if (process.env.HOSTNAME) {
+    return "http://backend:8000";
+  }
+  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+    return "https://parikshagrid-api.onrender.com";
+  }
+  return "http://localhost:8000";
+}
 
 async function handleProxy(req: NextRequest, { params }: { params: { path: string[] } }) {
   const subPath = Array.isArray(params.path) ? params.path.join("/") : "";
   const search = req.nextUrl.search || "";
-  const targetUrl = `${BACKEND_INTERNAL_URL.replace(/\/+$/, "")}/api/v1/${subPath}${search}`;
+  const backendOrigin = resolveBackendOrigin();
+  const targetUrl = `${backendOrigin}/api/v1/${subPath}${search}`;
 
   const forwardHeaders = new Headers();
   req.headers.forEach((value, key) => {
     const lowerKey = key.toLowerCase();
-    // Exclude hop-by-hop and host headers
-    if (!["host", "connection", "transfer-encoding"].includes(lowerKey)) {
+    // Exclude hop-by-hop, host, and content-length headers
+    if (!["host", "connection", "transfer-encoding", "content-length"].includes(lowerKey)) {
       forwardHeaders.set(key, value);
     }
   });
@@ -43,7 +64,11 @@ async function handleProxy(req: NextRequest, { params }: { params: { path: strin
     const resHeaders = new Headers();
     res.headers.forEach((value, key) => {
       const lowerKey = key.toLowerCase();
-      if (!["content-encoding", "transfer-encoding", "connection"].includes(lowerKey)) {
+      if (
+        !["content-encoding", "transfer-encoding", "connection", "content-length"].includes(
+          lowerKey
+        )
+      ) {
         resHeaders.set(key, value);
       }
     });
